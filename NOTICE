@@ -1,0 +1,50 @@
+node-repl-io
+
+This release derives from Qwen Code at upstream commit 0884e1ed (the 0.29.0 lineage), under the Apache-2.0 license.
+Upstream: https://github.com/QwenLM/qwen-code
+
+hypnwtyk substantially modified packages/node-repl in 2026, including the I/O subsystem and native-io worker. The desktop and browser packages came from upstream. This release adjusts their fixtures and documentation.
+
+This release also carries upstream fixes for the validator bundled into browser-use, for node-repl's dependencies, and for its cell transform.
+
+The root LICENSE, package licenses, copyright notices and third-party notices still apply.
+
+Modified by hypnwtyk, 2026. The following files in this release differ from the upstream files of the same name.
+
+.gitignore
+.pnpmfile.mjs
+.prettierignore
+README.md
+package.json
+packages/browser-use/src/playwright/playwright-runtime.test.ts
+packages/browser-use/src/playwright/runtime-helpers.test.ts
+packages/browser-use/src/runtime-kernel.test.ts
+packages/cua-driver/README.md
+packages/cua-driver/docs/tool-output-format.md
+packages/cua-driver/rust/CHANGELOG.md
+packages/cua-driver/rust/crates/cua-driver-core/src/session_tools.rs
+packages/cua-driver/rust/crates/cua-driver/src/autostart.rs
+packages/cua-driver/rust/crates/cua-driver/tests/README.md
+packages/cua-driver/rust/crates/platform-linux/src/session_bus.rs
+packages/cua-driver/rust/crates/platform-macos/src/apple_events.rs
+packages/cua-driver/rust/crates/platform-macos/src/tools/check_permissions.rs
+packages/cua-driver/rust/crates/platform-windows/src/browser_launch_token.rs
+packages/cua-driver/scripts/install.ps1
+packages/node-repl/README.md
+packages/node-repl/build.mjs
+packages/node-repl/package.json
+packages/node-repl/scripts/verify-package.mjs
+packages/node-repl/src/cell-transform.test.ts
+packages/node-repl/src/desktop-relay/launchd.test.ts
+packages/node-repl/src/kernel-manager.test.ts
+packages/node-repl/src/kernel-manager.ts
+packages/node-repl/src/mcp-server.test.ts
+packages/node-repl/src/mcp-server.ts
+packages/node-repl/src/node-repl.napi.test.ts
+packages/node-repl/src/output-adapter.test.ts
+packages/node-repl/src/protocol.ts
+packages/node-repl/src/runtime/kernel.mjs
+packages/node-repl/src/runtime/module-loader.mjs
+packages/node-repl/vitest.config.ts
+pnpm-lock.yaml
+pnpm-workspace.yaml

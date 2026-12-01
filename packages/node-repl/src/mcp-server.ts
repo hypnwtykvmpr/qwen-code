@@ -14,6 +14,7 @@ import { NodeReplKernelManager } from './kernel-manager.js';
 import { NodeReplSecurityPolicy } from './security-policy.js';
 import { convertOutcomeToMcpResult } from './output-adapter.js';
 import { createDebugLogger } from './debug-log.js';
+import { desktopLeaseCoordinator } from './io/desktop-lease.js';
 
 const debugLogger = createDebugLogger('NODE_REPL');
 
@@ -130,6 +131,9 @@ export function createNodeReplMcpServer(context: NodeReplServerContext): {
       if (extra.signal.aborted) controller.abort();
       try {
         await initialized;
+        // Legacy Computer Use is ungated: a desktop coordinator running in this
+        // process treats every legacy cell as input outside its lease.
+        desktopLeaseCoordinator()?.noteExternalInput({ source: 'legacy' });
         const outcome = await manager.exec({
           code,
           timeoutMs: timeout_ms ?? DEFAULT_TIMEOUT_MS,
@@ -141,6 +145,7 @@ export function createNodeReplMcpServer(context: NodeReplServerContext): {
           error instanceof Error ? error.message : String(error),
         );
       } finally {
+        desktopLeaseCoordinator()?.noteExternalInput({ source: 'legacy' });
         extra.signal.removeEventListener('abort', onAbort);
         if (active === controller) active = undefined;
       }

@@ -1,0 +1,48 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/ownership-core",
+    "crates/ownership-bootstrap",
+    "crates/worker",
+]
+
+# Development-only owned-process fixture. It is not part of the product build and
+# is built explicitly with --manifest-path when native checks run.
+exclude = ["crates/worker-fixture"]
+
+[workspace.package]
+version = "0.26.0"
+edition = "2021"
+license = "Apache-2.0"
+
+[workspace.dependencies]
+# Pinned to versions present in the local Cargo source cache so an offline
+# build is reproducible. Both crates are used without their derive macros so
+# the workspace contains no proc-macro build units.
+serde = { version = "=1.0.229", features = ["derive"] }
+serde_json = "=1.0.154"
+windows-sys = { version = "=0.61.2", features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_Security_Authorization",
+    "Win32_Security_Cryptography",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Console",
+    "Win32_System_JobObjects",
+    "Win32_System_LibraryLoader",
+    "Win32_System_IO",
+    "Win32_System_Pipes",
+    "Win32_System_RemoteDesktop",
+    "Win32_System_SystemInformation",
+    "Win32_System_SystemServices",
+    "Win32_System_Threading",
+    "Win32_System_WindowsProgramming",
+    "Wdk_System_SystemInformation",
+    "Wdk_System_Threading",
+] }
+
+[profile.release]
+opt-level = "s"
+lto = "thin"
+codegen-units = 1
+strip = "debuginfo"

@@ -651,7 +651,7 @@ mod tests {
                 }
                 let call = calls_for_hook.fetch_add(1, Ordering::SeqCst);
                 if call < 2 {
-                    Err("failed at /Users/private/recording.mov".into())
+                    Err("failed at /fixtures/private/recording.mov".into())
                 } else {
                     Ok(())
                 }
@@ -664,7 +664,7 @@ mod tests {
         assert_eq!(result_code(&ended), Some("session_cleanup_partial"));
         let encoded = serde_json::to_string(&ended.structured_content).unwrap();
         assert!(encoded.contains("cleanup failed"));
-        assert!(!encoded.contains("/Users/private"));
+        assert!(!encoded.contains("/fixtures/private"));
 
         let second = EndSessionTool.invoke(json!({"session": id})).await;
         assert_eq!(second.is_error, Some(true));

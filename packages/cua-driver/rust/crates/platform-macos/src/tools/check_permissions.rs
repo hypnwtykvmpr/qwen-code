@@ -451,7 +451,7 @@ mod tests {
             Some("com.qwencode.cua-driver.local")
         );
         assert_eq!(
-            driver_bundle_id_for_executable("/Users/test/.local/bin/qwen-cua-driver-local"),
+            driver_bundle_id_for_executable("/fixtures/.local/bin/qwen-cua-driver-local"),
             None
         );
     }

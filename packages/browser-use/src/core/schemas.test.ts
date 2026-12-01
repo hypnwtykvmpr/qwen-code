@@ -46,6 +46,7 @@ describe('recursive locator plans', () => {
         // tsx loader's startup footprint, which alone exceeds 512MB on some
         // hosts.
         '--max-old-space-size=1024',
+        '--disable-warning=DEP0205',
         '--import',
         'tsx',
         '--input-type=module',
@@ -79,6 +80,7 @@ describe('recursive locator plans', () => {
       process.execPath,
       [
         '--max-old-space-size=1024',
+        '--disable-warning=DEP0205',
         '--import',
         'tsx',
         '--input-type=module',

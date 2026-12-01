@@ -41,6 +41,8 @@ interface KernelManagerModule {
     tmpRootDir: string;
     policy: unknown;
     readableRoots: string[];
+    preloadCua?: boolean;
+    envBaseline?: Record<string, string | undefined>;
   }) => Kernel;
 }
 
@@ -105,8 +107,10 @@ describe(
       fs.mkdirSync(workspace);
       const manager = new NodeReplKernelManager({
         cwd: workspace,
-        homeDir: os.homedir(),
+        homeDir: workspace,
         tmpRootDir,
+        preloadCua: false,
+        envBaseline: { ...process.env, HOME: workspace, NODE_PATH: '' },
         policy: NodeReplSecurityPolicy.default(),
         readableRoots: [workspace],
       });

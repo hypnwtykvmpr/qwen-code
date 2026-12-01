@@ -25,8 +25,7 @@ closed shared `ActionResult` in `structuredContent`:
 Do not parse platform route names, coordinates, targets, or the removed
 `verified` bit from text. Use `effect`, `route`, `delivery`, `evidence`, and
 `escalation`, then call `verify_state` or take a fresh snapshot for the task
-postcondition. See [Action results and postcondition
-verification](action-result-contract.md).
+postcondition.
 
 ## Observation and state tools
 

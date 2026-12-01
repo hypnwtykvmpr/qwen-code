@@ -1,0 +1,42 @@
+[package]
+name = "node-repl-ownership-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+name = "ownership_core"
+path = "src/lib.rs"
+
+[features]
+# Qualification-only tests that need a delegated cgroup v2 host and
+# kernel 5.14. Off by default so an ordinary run never skips them silently.
+delegated-cgroup-tests = []
+# Qualification-only seam that holds or fails console creation so a refusal can
+# be observed end to end. Never enabled for a product build; the product worker
+# must contain neither its strings nor its switches.
+terminal-fault-injection = []
+# Test-only PRC-02.1 seam: lets the launching process die at the create, assign
+# or resume boundary of a creation-time Job launch (src/win32/job_fault.rs).
+# Enabled only by the out-of-workspace worker fixture; no product crate enables
+# or forwards it, so the product worker and addon never contain it.
+job-fault-injection = []
+# Test-only seam shared by the worker and the addon: one sleep-inclusive
+# monotonic offset read from NODE_REPL_TEST_MONOTONIC_OFFSET_MS. Enabled only by
+# the staged test-seams fixture, so a product build never reads the variable.
+test-seams = []
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys.workspace = true
+
+# The Unix foundation is compiled only for the two targets selected for it;
+# native-host verification is still pending. Keeping the dependency
+# target-specific mirrors the module cfg in `lib.rs`, so an unsupported Unix
+# target neither links a foundation it does not compile nor loses its truthful
+# `unsupported` surface.
+[target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
+libc = "=0.2.191"

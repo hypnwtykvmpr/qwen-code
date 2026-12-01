@@ -5,15 +5,23 @@ It provides native desktop and browser automation over MCP, a one-shot CLI,
 and in-process Python and TypeScript SDKs.
 
 This tree is based on upstream `cua-driver-rs-v0.20.0`. The upstream snapshot
-is recorded in [`.vendored-from`](.vendored-from); Qwen-owned differences are
-documented in [`.vendored-patches.md`](.vendored-patches.md) and
-[`docs/relative-coordinates-design.md`](docs/relative-coordinates-design.md).
+is recorded in [`.vendored-from`](.vendored-from).
 
 ## Install
 
-The commands below target release **0.27.0** and require its GitHub Release
-(`cua-driver-rs-v0.27.0`) to be published. The native driver does not require
-Node.js or npm. Install the MCP client you want to use separately.
+The commands below download published artifacts from the upstream
+QwenLM/qwen-code project: the installer script comes from that repository and
+the binary comes from its GitHub Release (`cua-driver-rs-v0.27.0`). They are
+the quickest way to run the upstream driver, and they do not install the code
+in this tree. This fork does not publish release artifacts of its own. To run
+what is actually here, build the matching version from this source tree instead:
+compile the Rust workspace under [`rust/`](rust/) with `cargo build --release`
+and install the binary yourself; source builds register as the separate
+`qwen-cua-driver-local` product described below, so they never collide with an
+upstream installation.
+
+The native driver does not require Node.js or npm. Install the MCP client you
+want to use separately.
 
 macOS and Linux:
 
@@ -160,21 +168,9 @@ Clients start `qwen-cua-driver mcp` themselves; a separately started MCP
 process is unnecessary. Shell-oriented automation can instead call tools
 through `qwen-cua-driver call`.
 
-The native agent cursor is enabled by default. On macOS, a local PiP also
-updates the two most recently observed, authorized windows in each session,
-including while the agent is idle. Drag a card or its Move preview handle to move the borderless window.
-Hover to reveal its floating controls, or close it to stop that preview; a later authorized observation can recreate it. It does not forward input to the target app. Use
-`--no-overlay` and `--no-pip` when starting the owning host to disable them;
-`experimental_pip: false` in `~/.cua-driver/config.json` also disables PiP.
-Restart the owning host after changing flags or editing the file, preserving its other keys.
-For the installed app's default MCP proxy, restart the app-owned daemon.
-Restarting only the MCP client or proxy does not reconfigure an existing daemon.
-CLI flags take precedence: remove an explicit `--pip` or `--experimental-pip`
-if the file should control the setting. Disable PiP and restart its owning
-host before sharing or recording the desktop if its mirrored windows should
-not be visible. Closing the panel alone is temporary; screen sharing is not
-detected automatically.
-Windows and X11 retain cursor support; PiP is macOS-only.
+## Agent cursor and picture-in-picture preview
+
+The native agent cursor is enabled by default. On macOS, a local picture-in-picture preview also tracks the two most recently observed, authorized windows in each session, including while the agent is idle. Drag a card or its Move preview handle to move the borderless window. Hover to reveal its floating controls, or close it to stop that preview; a later authorized observation can recreate it. It does not forward input to the target app. Start the owning host with `--no-overlay` or `--no-pip` to disable either surface; `experimental_pip: false` in `~/.cua-driver/config.json` also disables the preview. Restart the owning host after changing flags or editing the file, preserving its other keys. For the installed app's default MCP proxy, restart the app-owned daemon; restarting only the MCP client or proxy does not reconfigure an existing daemon. CLI flags take precedence: remove an explicit `--pip` or `--experimental-pip` if the file should control the setting. Disable the preview and restart its owning host before sharing or recording the desktop if its mirrored windows should not be visible. Closing the panel alone is temporary; screen sharing is not detected automatically. Windows and X11 retain cursor support; the picture-in-picture preview is macOS-only.
 
 ## 0.20 runtime and SDK surface
 
@@ -194,8 +190,8 @@ in-process native runtime; MCP remains the agent-facing boundary implemented by
 `qwen-cua-driver`.
 
 The stable C ABI is declared in
-[`rust/include/cua_driver_abi.h`](rust/include/cua_driver_abi.h). The contract
-and generated bindings are documented in [`contract/README.md`](contract/README.md).
+[`rust/include/cua_driver_abi.h`](rust/include/cua_driver_abi.h). The SDK generator
+uses the [public interface manifest](contract/manifest.json).
 
 ## Permission modes
 
@@ -284,8 +280,7 @@ release workflow.
 | `docs/`           | Package-local architecture and behavior notes                        |
 
 Start with [`rust/README.md`](rust/README.md),
-[`docs/test-matrix.md`](docs/test-matrix.md), and
-[`tests/fixtures/README.md`](tests/fixtures/README.md) when changing runtime
+and [`tests/fixtures/README.md`](tests/fixtures/README.md) when changing runtime
 behavior or test coverage.
 
 ## Development

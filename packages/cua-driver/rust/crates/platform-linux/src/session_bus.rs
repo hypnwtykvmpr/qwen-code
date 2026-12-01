@@ -182,7 +182,7 @@ mod tests {
     #[test]
     fn parses_dbus_address_from_environ_blob() {
         // Realistic NUL-separated /proc/<pid>/environ.
-        let environ = b"PATH=/usr/bin\0DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus\0HOME=/home/cua\0";
+        let environ = b"PATH=/usr/bin\0DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus\0HOME=/fixtures/session\0";
         assert_eq!(
             dbus_address_from_environ(environ).as_deref(),
             Some("unix:path=/run/user/1000/bus")

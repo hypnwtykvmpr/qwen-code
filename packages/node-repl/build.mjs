@@ -29,6 +29,12 @@ import { execFileSync } from 'node:child_process';
 const require = createRequire(import.meta.url);
 const here = path.dirname(fileURLToPath(import.meta.url));
 const distRuntime = path.join(here, 'dist', 'runtime');
+const buildNative = process.argv.includes('--native');
+if (process.argv.slice(2).some((arg) => arg !== '--native')) {
+  throw new Error(
+    'Unsupported build option; use --native to provision native artifacts.',
+  );
+}
 
 // 0. Clean dist AND the incremental build info together. Removing dist alone
 //    would leave tsc's buildinfo claiming everything is up to date, so
@@ -48,7 +54,13 @@ execFileSync(
 // 2. Copy the runtime .mjs kernel + module loader into dist/runtime.
 rmSync(distRuntime, { recursive: true, force: true });
 mkdirSync(distRuntime, { recursive: true });
-for (const asset of ['kernel.mjs', 'module-loader.mjs']) {
+for (const asset of [
+  'kernel.mjs',
+  'module-loader.mjs',
+  'managed-io.mjs',
+  'managed-io-facade.mjs',
+  'desktop-host.mjs',
+]) {
   cpSync(
     path.join(here, 'src', 'runtime', asset),
     path.join(distRuntime, asset),
@@ -75,7 +87,13 @@ cpSync(grammarSource, path.join(distRuntime, 'tree-sitter-javascript.wasm'));
 // 4. Sanity-check the emit. A stale buildinfo or a misconfigured tsconfig can
 //    make `tsc --build` silently emit nothing, leaving a dist that only has the
 //    copied assets — which then fails at runtime instead of at build time.
-for (const required of ['index.js', 'kernel-manager.js', 'mcp-server.js']) {
+for (const required of [
+  'index.js',
+  'kernel-manager.js',
+  'mcp-server.js',
+  'experimental.js',
+  'experimental-server.js',
+]) {
   const emitted = path.join(here, 'dist', required);
   if (!existsSync(emitted)) {
     throw new Error(
@@ -90,7 +108,22 @@ for (const required of ['index.js', 'kernel-manager.js', 'mcp-server.js']) {
 //    points at a non-executable target and spawning it fails with EACCES before
 //    the shebang is ever read. OR the exec bits into the existing mode instead
 //    of setting 0o755, so a deliberately-private checkout stays private.
-const binEntry = path.join(here, 'dist', 'index.js');
-chmodSync(binEntry, statSync(binEntry).mode | 0o111);
+for (const name of ['index.js', 'experimental.js']) {
+  const binEntry = path.join(here, 'dist', name);
+  chmodSync(binEntry, statSync(binEntry).mode | 0o111);
+}
+
+// Native compilation is an explicit build action, never a tool-call fallback.
+// Provision only the product worker; development fixtures cannot enter this path.
+if (buildNative) {
+  execFileSync(
+    process.execPath,
+    [path.join(here, 'scripts', 'provision-native-io.mjs')],
+    {
+      cwd: here,
+      stdio: 'inherit',
+    },
+  );
+}
 
 console.log(`node-repl-mcp: runtime assets copied to ${distRuntime}`);

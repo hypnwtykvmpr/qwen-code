@@ -1,0 +1,331 @@
+{
+  "schemaVersion": 1,
+  "setId": "fg8-fixture-physical-six",
+  "note": "Complete physical six-target ledger. Negative rows are derived by the test in a temp copy, never stored here.",
+  "rows": [
+    {
+      "target": "windows-x64",
+      "caseId": "PLT-01.1",
+      "criterionId": "PLT-01",
+      "result": "PASS",
+      "cohort": "physical",
+      "nativeHardwareFlag": true,
+      "evidence": "run-record.json"
+    },
+    {
+      "target": "windows-x64",
+      "caseId": "PLT-04.1",
+      "criterionId": "PLT-04",
+      "result": "PASS",
+      "cohort": "physical",
+      "nativeHardwareFlag": true,
+      "evidence": "run-record.json"
+    },
+    {
+      "target": "windows-x64",
+      "caseId": "PLT-05.1",
+      "criterionId": "PLT-05",
+      "result": "PASS",
+      "cohort": "physical",
+      "nativeHardwareFlag": true,
+      "evidence": "run-record.json"
+    },
+    {
+      "target": "windows-x64",
+      "caseId": "PLT-08.1",
+      "criterionId": "PLT-08",
+      "result": "PASS",
+      "cohort": "physical",
+      "nativeHardwareFlag": true,
+      "evidence": "run-record.json"
+    },
+    {
+      "target": "windows-x64",
+      "caseId": "DED-01.1",
+      "criterionId": "DED-01",
+      "result": "PASS",
+      "cohort": "physical",
+      "nativeHardwareFlag": true,
+      "evidence": "run-record.json"
+    },
+    {
+      "target": "windows-x64",
+      "caseId": "BYT-01.1",
+      "criterionId": "BYT-01",
+      "result": "PASS",
+      "cohort": "physical",
+      "nativeHardwareFlag": true,
+      "evidence": "run-record.json"
+    },
+    {
+      "target": "windows-arm64",
+      "caseId": "PLT-01.1",
+      "criterionId": "PLT-01",
+      "result": "PASS",
+      "cohort": "physical",
+      "nativeHardwareFlag": true,
+      "evidence": "run-record.json"
+    },
+    {
+      "target": "windows-arm64",
+      "caseId": "PLT-04.1",
+      "criterionId": "PLT-04",
+      "result": "PASS",
+      "cohort": "physical",
+      "nativeHardwareFlag": true,
+      "evidence": "run-record.json"
+    },
+    {
+      "target": "windows-arm64",
+      "caseId": "PLT-05.1",
+      "criterionId": "PLT-05",
+      "result": "PASS",
+      "cohort": "physical",
+      "nativeHardwareFlag": true,
+      "evidence": "run-record.json"
+    },
+    {
+      "target": "windows-arm64",
+      "caseId": "PLT-08.1",
+      "criterionId": "PLT-08",
+      "result": "PASS",
+      "cohort": "physical",
+      "nativeHardwareFlag": true,
+      "evidence": "run-record.json"
+    },
+    {
+      "target": "windows-arm64",
+      "caseId": "DED-01.1",
+      "criterionId": "DED-01",
+      "result": "PASS",
+      "cohort": "physical",
+      "nativeHardwareFlag": true,
+      "evidence": "run-record.json"
+    },
+    {
+      "target": "windows-arm64",
+      "caseId": "BYT-01.1",
+      "criterionId": "BYT-01",
+      "result": "PASS",
+      "cohort": "physical",
+      "nativeHardwareFlag": true,
+      "evidence": "run-record.json"
+    },
+    {
+      "target": "macos-x64",
+      "caseId": "PLT-01.1",
+      "criterionId": "PLT-01",
+      "result": "PASS",
+      "cohort": "physical",
+      "nativeHardwareFlag": true,
+      "evidence": "run-record.json"
+    },
+    {
+      "target": "macos-x64",
+      "caseId": "PLT-04.1",
+      "criterionId": "PLT-04",
+      "result": "PASS",
+      "cohort": "physical",
+      "nativeHardwareFlag": true,
+      "evidence": "run-record.json"
+    },
+    {
+      "target": "macos-x64",
+      "caseId": "PLT-05.1",
+      "criterionId": "PLT-05",
+      "result": "PASS",
+      "cohort": "physical",
+      "nativeHardwareFlag": true,
+      "evidence": "run-record.json"
+    },
+    {
+      "target": "macos-x64",
+      "caseId": "PLT-08.1",
+      "criterionId": "PLT-08",
+      "result": "PASS",
+      "cohort": "physical",
+      "nativeHardwareFlag": true,
+      "evidence": "run-record.json"
+    },
+    {
+      "target": "macos-x64",
+      "caseId": "DED-01.1",
+      "criterionId": "DED-01",
+      "result": "PASS",
+      "cohort": "physical",
+      "nativeHardwareFlag": true,
+      "evidence": "run-record.json"
+    },
+    {
+      "target": "macos-x64",
+      "caseId": "BYT-01.1",
+      "criterionId": "BYT-01",
+      "result": "PASS",
+      "cohort": "physical",
+      "nativeHardwareFlag": true,
+      "evidence": "run-record.json"
+    },
+    {
+      "target": "macos-arm64",
+      "caseId": "PLT-01.1",
+      "criterionId": "PLT-01",
+      "result": "PASS",
+      "cohort": "physical",
+      "nativeHardwareFlag": true,
+      "evidence": "run-record.json"
+    },
+    {
+      "target": "macos-arm64",
+      "caseId": "PLT-04.1",
+      "criterionId": "PLT-04",
+      "result": "PASS",
+      "cohort": "physical",
+      "nativeHardwareFlag": true,
+      "evidence": "run-record.json"
+    },
+    {
+      "target": "macos-arm64",
+      "caseId": "PLT-05.1",
+      "criterionId": "PLT-05",
+      "result": "PASS",
+      "cohort": "physical",
+      "nativeHardwareFlag": true,
+      "evidence": "run-record.json"
+    },
+    {
+      "target": "macos-arm64",
+      "caseId": "PLT-08.1",
+      "criterionId": "PLT-08",
+      "result": "PASS",
+      "cohort": "physical",
+      "nativeHardwareFlag": true,
+      "evidence": "run-record.json"
+    },
+    {
+      "target": "macos-arm64",
+      "caseId": "DED-01.1",
+      "criterionId": "DED-01",
+      "result": "PASS",
+      "cohort": "physical",
+      "nativeHardwareFlag": true,
+      "evidence": "run-record.json"
+    },
+    {
+      "target": "macos-arm64",
+      "caseId": "BYT-01.1",
+      "criterionId": "BYT-01",
+      "result": "PASS",
+      "cohort": "physical",
+      "nativeHardwareFlag": true,
+      "evidence": "run-record.json"
+    },
+    {
+      "target": "linux-glibc-x64",
+      "caseId": "PLT-01.1",
+      "criterionId": "PLT-01",
+      "result": "PASS",
+      "cohort": "physical",
+      "nativeHardwareFlag": true,
+      "evidence": "run-record.json"
+    },
+    {
+      "target": "linux-glibc-x64",
+      "caseId": "PLT-04.1",
+      "criterionId": "PLT-04",
+      "result": "PASS",
+      "cohort": "physical",
+      "nativeHardwareFlag": true,
+      "evidence": "run-record.json"
+    },
+    {
+      "target": "linux-glibc-x64",
+      "caseId": "PLT-05.1",
+      "criterionId": "PLT-05",
+      "result": "PASS",
+      "cohort": "physical",
+      "nativeHardwareFlag": true,
+      "evidence": "run-record.json"
+    },
+    {
+      "target": "linux-glibc-x64",
+      "caseId": "PLT-08.1",
+      "criterionId": "PLT-08",
+      "result": "PASS",
+      "cohort": "physical",
+      "nativeHardwareFlag": true,
+      "evidence": "run-record.json"
+    },
+    {
+      "target": "linux-glibc-x64",
+      "caseId": "DED-01.1",
+      "criterionId": "DED-01",
+      "result": "PASS",
+      "cohort": "physical",
+      "nativeHardwareFlag": true,
+      "evidence": "run-record.json"
+    },
+    {
+      "target": "linux-glibc-x64",
+      "caseId": "BYT-01.1",
+      "criterionId": "BYT-01",
+      "result": "PASS",
+      "cohort": "physical",
+      "nativeHardwareFlag": true,
+      "evidence": "run-record.json"
+    },
+    {
+      "target": "linux-glibc-arm64",
+      "caseId": "PLT-01.1",
+      "criterionId": "PLT-01",
+      "result": "PASS",
+      "cohort": "physical",
+      "nativeHardwareFlag": true,
+      "evidence": "run-record.json"
+    },
+    {
+      "target": "linux-glibc-arm64",
+      "caseId": "PLT-04.1",
+      "criterionId": "PLT-04",
+      "result": "PASS",
+      "cohort": "physical",
+      "nativeHardwareFlag": true,
+      "evidence": "run-record.json"
+    },
+    {
+      "target": "linux-glibc-arm64",
+      "caseId": "PLT-05.1",
+      "criterionId": "PLT-05",
+      "result": "PASS",
+      "cohort": "physical",
+      "nativeHardwareFlag": true,
+      "evidence": "run-record.json"
+    },
+    {
+      "target": "linux-glibc-arm64",
+      "caseId": "PLT-08.1",
+      "criterionId": "PLT-08",
+      "result": "PASS",
+      "cohort": "physical",
+      "nativeHardwareFlag": true,
+      "evidence": "run-record.json"
+    },
+    {
+      "target": "linux-glibc-arm64",
+      "caseId": "DED-01.1",
+      "criterionId": "DED-01",
+      "result": "PASS",
+      "cohort": "physical",
+      "nativeHardwareFlag": true,
+      "evidence": "run-record.json"
+    },
+    {
+      "target": "linux-glibc-arm64",
+      "caseId": "BYT-01.1",
+      "criterionId": "BYT-01",
+      "result": "PASS",
+      "cohort": "physical",
+      "nativeHardwareFlag": true,
+      "evidence": "run-record.json"
+    }
+  ]
+}

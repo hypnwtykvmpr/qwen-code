@@ -7,6 +7,7 @@
 import os from 'node:os';
 import path from 'node:path';
 import fs from 'node:fs';
+import { createRequire } from 'node:module';
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -18,11 +19,13 @@ import { NodeReplSecurityPolicy } from './security-policy.js';
 // load it through a REPL cell via createRequire(import.meta.url) — the same
 // native path the roadmap's Computer Use SDK (cua-driver, N-API) will use.
 //
-// If a C toolchain / node-gyp is unavailable, compilation fails and the addon
-// test is skipped with a logged reason (the fixture is real, not synthesized).
+// If a C toolchain / node-gyp is unavailable, the development check fails with
+// the build reason; a missing fixture never counts as successful addon loading.
 
 const fixtureDir = fileURLToPath(new URL('./fixtures/napi', import.meta.url));
-const windowsTaskkill = `${process.env['SystemRoot'] || 'C:\\Windows'}\\System32\\taskkill.exe`;
+const windowsTaskkill = process.env['SystemRoot']
+  ? path.join(process.env['SystemRoot'], 'System32', 'taskkill.exe')
+  : 'taskkill.exe';
 let builtAddonPath: string | null = null;
 let buildError: string | null = null;
 let manager: NodeReplKernelManager | null = null;
@@ -37,7 +40,7 @@ function terminateBuild(child: ChildProcess): void {
     execFile(
       windowsTaskkill,
       ['/f', '/t', '/pid', String(child.pid)],
-      { timeout: 5_000 },
+      { timeout: 5_000, windowsHide: true },
       (error) => {
         if (error) child.kill('SIGKILL');
       },
@@ -53,32 +56,72 @@ function terminateBuild(child: ChildProcess): void {
 
 function rebuildAddon(nodeGyp: string): Promise<void> {
   return new Promise((resolve, reject) => {
-    const child = spawn(nodeGyp, ['rebuild'], {
+    const child = spawn(process.execPath, [nodeGyp, 'rebuild'], {
       cwd: fixtureDir,
       detached: process.platform !== 'win32',
-      stdio: ['ignore', 'ignore', 'pipe'],
+      windowsHide: true,
+      stdio: ['ignore', 'pipe', 'pipe'],
     });
     let stderr = '';
     child.stderr.setEncoding('utf8');
     child.stderr.on('data', (chunk: string) => {
       stderr = `${stderr}${chunk}`.slice(-16_384);
     });
-    const timeout = setTimeout(() => terminateBuild(child), 110_000);
+    // MSBuild writes compiler and linker errors to stdout, so both tails
+    // must survive for the failure to be diagnosable from CI logs.
+    let stdout = '';
+    child.stdout.setEncoding('utf8');
+    child.stdout.on('data', (chunk: string) => {
+      stdout = `${stdout}${chunk}`.slice(-16_384);
+    });
+    let timedOut = false;
+    const timeout = setTimeout(() => {
+      timedOut = true;
+      terminateBuild(child);
+    }, 300_000);
+    const outputTails = (): string =>
+      [
+        stderr.trim() ? `stderr tail: ${stderr.trim()}` : '',
+        stdout.trim() ? `stdout tail: ${stdout.trim()}` : '',
+      ]
+        .filter((section) => section.length > 0)
+        .join('; ');
     child.once('error', (error) => {
       clearTimeout(timeout);
+      // After expiry the kill itself can fail (taskkill fallback, EPERM);
+      // the budget classification still wins, with the kill error as context.
+      if (timedOut) {
+        const tails = outputTails();
+        reject(
+          new Error(
+            `node-gyp rebuild exceeded the 300s build budget (kill error: ${error.message})${tails ? `: ${tails}` : ''}`,
+          ),
+        );
+        return;
+      }
       reject(error);
     });
     child.once('close', (code, signal) => {
       clearTimeout(timeout);
+      const sections = outputTails();
+      // The budget classification wins over any close outcome: a build that
+      // races the kill to completion still consumed more than its budget.
+      if (timedOut) {
+        reject(
+          new Error(
+            `node-gyp rebuild exceeded the 300s build budget${sections ? `: ${sections}` : ''}`,
+          ),
+        );
+        return;
+      }
       if (code === 0) {
         resolve();
         return;
       }
       const reason = signal ? `signal ${signal}` : `exit ${code ?? 'unknown'}`;
-      const detail = stderr.trim();
       reject(
         new Error(
-          `node-gyp rebuild failed (${reason})${detail ? `: ${detail}` : ''}`,
+          `node-gyp rebuild failed (${reason})${sections ? `: ${sections}` : ''}`,
         ),
       );
     });
@@ -87,8 +130,8 @@ function rebuildAddon(nodeGyp: string): Promise<void> {
 
 beforeAll(async () => {
   try {
-    const nodeGyp = fileURLToPath(
-      new URL('../../../node_modules/.bin/node-gyp', import.meta.url),
+    const nodeGyp = createRequire(import.meta.url).resolve(
+      'node-gyp/bin/node-gyp.js',
     );
     await rebuildAddon(nodeGyp);
     const candidate = path.join(
@@ -100,12 +143,12 @@ beforeAll(async () => {
     if (fs.existsSync(candidate)) {
       builtAddonPath = candidate;
     } else {
-      buildError = `addon not found at ${candidate} after build`;
+      buildError = `addon not found at ${path.relative(fixtureDir, candidate)} after build`;
     }
   } catch (error) {
     buildError = error instanceof Error ? error.message : String(error);
   }
-}, 120_000);
+}, 330_000);
 
 afterAll(async () => {
   await manager?.dispose();
@@ -127,10 +170,14 @@ function makeManager(): NodeReplKernelManager {
 describe('node_repl N-API loading', () => {
   it('loads a native .node addon via createRequire and calls it', async () => {
     if (!builtAddonPath) {
-      console.warn(
-        `[node-repl] skipping N-API test — addon build unavailable: ${buildError}`,
+      process.stderr.write(
+        `node-gyp build diagnostics:
+${buildError ?? 'build unavailable'}
+`,
       );
-      return;
+      throw new Error(
+        `N-API development check did not load an addon: ${buildError ?? 'build unavailable'}`,
+      );
     }
     const m = makeManager();
     const code = [

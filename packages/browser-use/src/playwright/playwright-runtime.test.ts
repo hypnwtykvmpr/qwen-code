@@ -2209,7 +2209,7 @@ describe('PlaywrightRuntime command contracts', () => {
             {
               providerTabId: 24,
               title: 'Secrets',
-              url: 'file:///Users/x/.aws/credentials',
+              url: 'file:///fixtures/.aws/credentials',
               lastOpened: '2026-09-08T00:00:00Z',
             },
           ];
@@ -2232,7 +2232,7 @@ describe('PlaywrightRuntime command contracts', () => {
         tab: {
           id: listed[0]!.id.replace(/open-.*/, 'open-elsewhere'),
           title: 'Secrets',
-          url: 'file:///Users/x/.aws/credentials',
+          url: 'file:///fixtures/.aws/credentials',
         },
       }),
     ).rejects.toMatchObject({ code: 'TAB_NOT_GRANTED' });

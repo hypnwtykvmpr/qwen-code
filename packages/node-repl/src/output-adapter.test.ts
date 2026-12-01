@@ -34,6 +34,7 @@ function outcome(
       droppedStaleFrames: 0,
       kernelReplaced: false,
       rawTextBytes: 0,
+      stderrBytes: 0,
       imageCount: 0,
     },
     ...partial,

@@ -552,7 +552,7 @@ function Test-IsElevated {
 #     file. See Import-CuaDriverInstallModule below (defined inline so
 #     it's available before the module load itself).
 # Resolve a temp directory that actually exists. $env:TEMP / $env:TMP can point
-# at a missing or unresolvable short 8.3 profile path (e.g. C:\Users\SHORTN~1.DOM),
+# at a missing or unresolvable short 8.3 profile path (e.g. C:\Fixtures\SHORTN~1.DOM),
 # which makes Set-Content / Remove-Item fail. Pick the first candidate that
 # exists, expand 8.3 short components to the long form, and fall back to
 # %SystemRoot%\Temp (always present). See issue #1911.
@@ -807,15 +807,32 @@ function Invoke-OldReleasesGc {
     if (-not (Test-Path -LiteralPath $releasesDir)) { return }
 
     # Resolve $currentDir's junction target so we can exempt it from the
-    # prune list. Get-JunctionTarget returns $null on non-junction paths,
-    # in which case nothing is exempted (still safe — we only prune the
-    # excess past $keep newest).
+    # prune list. The exemption is load-bearing: a release reused by the
+    # rollback path is old enough to fall outside the keep window, so
+    # pruning without knowing the active target can delete the live
+    # install. Get-JunctionTarget opens the junction with share mode 0 and
+    # returns $null when the handle or the reparse read fails, so $null
+    # means "cannot prove", never "no active release". Whenever the
+    # junction or its target cannot be positively proved, skip GC
+    # entirely: accumulated old versions are recoverable later, a deleted
+    # active release is not.
     $currentTarget = $null
-    if (Test-Path -LiteralPath $currentDir) {
-        if (Test-IsJunction $currentDir) {
+    try {
+        if ((Test-Path -LiteralPath $currentDir) -and (Test-IsJunction $currentDir)) {
             $currentTarget = Get-JunctionTarget $currentDir
-            if ($currentTarget) { $currentTarget = $currentTarget.TrimEnd('\') }
+            if ($currentTarget) {
+                $currentTarget = $currentTarget.TrimEnd('\')
+            }
         }
+    } catch {
+        # ErrorActionPreference is Stop in this script: a throwing Get-Item
+        # or junction read is an observation failure like any other, not a
+        # reason to die mid-install. Funnel it to the same skip.
+        $currentTarget = $null
+    }
+    if (-not $currentTarget) {
+        Write-WarningStep "version GC skipped: the current junction or its target cannot be proved (transient read conflict or unexpected layout); no release dirs were pruned. Re-run the installer or prune manually once the active release is confirmed."
+        return
     }
 
     # Filter to dirs whose name ends in "-$target". Sort newest-first.

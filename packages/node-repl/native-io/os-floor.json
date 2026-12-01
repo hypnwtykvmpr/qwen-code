@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "windows": {
+    "minimumBuild": 26100,
+    "basis": "Windows 11 24H2 build floor for the ConPTY and job-object behaviour the native worker relies on; declared once so the check and its evidence cannot drift apart.",
+    "verified": "Windows 11 build 26300 is the current side of the comparison on the development host; the minimum side needs a build-26100 host and remains external."
+  },
+  "linux": {
+    "minimumKernel": "5.15",
+    "basis": "io_uring/pidfd behaviour used by the Unix lane; declared for the external host kit."
+  },
+  "macos": {
+    "minimumVersion": "14.0",
+    "basis": "PLT-05 proposes macOS 14 or later; the endpoint security and kqueue behaviour the macOS lane relies on. Declared once so the check and its evidence cannot drift apart."
+  }
+}

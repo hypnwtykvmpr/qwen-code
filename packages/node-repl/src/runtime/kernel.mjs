@@ -7,10 +7,11 @@
 import vm from 'node:vm';
 import fs from 'node:fs';
 import process from 'node:process';
+import { execFile } from 'node:child_process';
 import v8 from 'node:v8';
 import { Buffer } from 'node:buffer';
 import { StringDecoder } from 'node:string_decoder';
-import { webcrypto } from 'node:crypto';
+import { webcrypto, randomBytes } from 'node:crypto';
 import { performance } from 'node:perf_hooks';
 import path from 'node:path';
 import { URL, URLSearchParams, fileURLToPath } from 'node:url';
@@ -28,6 +29,31 @@ import {
 } from 'node:timers';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { createModuleLoader } from './module-loader.mjs';
+import { createManagedIo, setCurrentManagedIo } from './managed-io.mjs';
+import { createManagedIoFacade } from './managed-io-facade.mjs';
+import { createDesktopHost, gateCua } from './desktop-host.mjs';
+
+const desktopHost = createDesktopHost(send);
+
+/** One bounded request/reply pair for the read-only process snapshot. */
+const processTreePending = new Map();
+let processTreeSequence = 0;
+function callProcessTree(spec) {
+  const callId = String(processTreeSequence++);
+  return new Promise((resolve, reject) => {
+    processTreePending.set(callId, { resolve, reject });
+    try {
+      send({
+        type: 'processTreeCall',
+        callId,
+        payload: JSON.stringify(spec === undefined ? {} : spec),
+      });
+    } catch (error) {
+      processTreePending.delete(callId);
+      reject(error);
+    }
+  });
+}
 
 const protocolOutput = fs.createWriteStream(null, { fd: 3 });
 const protocolInput = fs.createReadStream(null, { fd: 4 });
@@ -63,6 +89,7 @@ let untrustedContext = null;
 let loader = null;
 let bindings = new Map();
 let activeExec = null;
+let activeManagedIo = null;
 let operationChain = Promise.resolve();
 let shuttingDown = false;
 let pendingCancelExecId = null;
@@ -452,6 +479,16 @@ function clearTimersForExec(execId) {
   }
 }
 
+/**
+ * An admitted desktop call is native work already dispatched: a cancelled cell
+ * stays open until it ends, and the host tears the kernel down if it never does.
+ */
+function trackDesktopCall(value) {
+  const exec = activeExec;
+  if (exec !== null && currentExecId() === exec.execId)
+    trackCancellationBarrier(exec, value);
+}
+
 function trackCancellationBarrier(exec, value) {
   if (activeExec !== exec) return value;
   const barrier = Promise.resolve(value);
@@ -543,9 +580,36 @@ Object.defineProperty(idleSignal, 'guardAsyncIterable', {
 });
 Object.freeze(idleSignal);
 
+// Trusted builtins captured before any user code can replace them.
+const trustedCpuUsage = process.cpuUsage.bind(process);
+const trustedMemoryUsage = process.memoryUsage.bind(process);
+const trustedHeapStatistics = v8.getHeapStatistics.bind(v8);
+
+function usageObservation() {
+  try {
+    const cpu = trustedCpuUsage();
+    const totalMicros = cpu.user + cpu.system;
+    if (!Number.isFinite(totalMicros) || totalMicros < 0) return null;
+    const cpuMs = Math.floor(totalMicros / 1000);
+    const memory = trustedMemoryUsage();
+    const rssBytes = Math.floor(memory.rss);
+    if (
+      !Number.isSafeInteger(cpuMs) ||
+      cpuMs < 0 ||
+      !Number.isSafeInteger(rssBytes) ||
+      rssBytes < 0
+    ) {
+      return null;
+    }
+    return { rssBytes, cpuMs, openHandles: null };
+  } catch {
+    return null;
+  }
+}
+
 function heapStatus() {
-  const memory = process.memoryUsage();
-  const heap = v8.getHeapStatistics();
+  const memory = trustedMemoryUsage();
+  const heap = trustedHeapStatistics();
   return {
     pid: process.pid,
     generation,
@@ -558,7 +622,9 @@ function heapStatus() {
   };
 }
 
-const BOOTSTRAP_SOURCE = String.raw`
+const BOOTSTRAP_SOURCE =
+  `'use strict';\nconst managedIo = (${createManagedIoFacade.toString()})(bridge);\n` +
+  String.raw`
 'use strict';
 
 const intrinsicArrayBuffer = ArrayBuffer;
@@ -672,6 +738,37 @@ const runtime = {
   get signal() {
     return bridge.currentSignal();
   },
+  get io() {
+    return managedIo;
+  },
+  process: deepFreeze({
+    tree: async (spec) =>
+      deepFreeze(
+        await bridge.processTree(spec === undefined ? {} : spec),
+      ),
+  }),
+  desktop: (() => {
+    const call = (method, spec) =>
+      bridge.desktopCall(method, spec === undefined ? {} : spec);
+    return deepFreeze({
+      acquire: (spec) => call('acquire', spec),
+      renew: (spec) => call('renew', spec),
+      status: (spec) => call('status', spec === undefined ? {} : spec),
+      release: (spec) => call('release', spec),
+      handoff: (spec) => call('handoff', spec),
+      pause: (spec) => call('pause', spec),
+      async withLease(spec, run) {
+        const lease = await call('acquire', spec);
+        try {
+          return await run(lease);
+        } finally {
+          try {
+            await call('release', { leaseId: lease.leaseId });
+          } catch {}
+        }
+      },
+    });
+  })(),
 };
 
 deepFreeze(runtime);
@@ -782,6 +879,66 @@ function createContext(name) {
     },
     scheduleTimer,
     cancelTimer,
+    managedIoSync(method) {
+      try {
+        if (!activeManagedIo || currentExecId() !== activeExec?.execId) {
+          return JSON.stringify({
+            ok: false,
+            error: {
+              code: 'CAPABILITY_UNAVAILABLE',
+              message: 'No managed I/O execution is active.',
+            },
+          });
+        }
+        return JSON.stringify({
+          ok: true,
+          result:
+            method === 'newRequestId'
+              ? activeManagedIo.bridge.newRequestId()
+              : activeExec.managedIoLimits,
+        });
+      } catch (error) {
+        return JSON.stringify({
+          ok: false,
+          error: { code: error.code, message: error.message },
+        });
+      }
+    },
+    desktopCall(method, payload) {
+      // A cancelled or timed-out cell abandons the acquire it is waiting on.
+      const exec = activeExec;
+      return desktopHost.invoke(
+        method,
+        payload,
+        exec !== null && currentExecId() === exec.execId
+          ? { signal: exec.abortController.signal }
+          : undefined,
+      );
+    },
+    processTree(spec) {
+      return callProcessTree(spec);
+    },
+    async managedIoCall(method, payload) {
+      try {
+        if (!activeManagedIo || currentExecId() !== activeExec?.execId) {
+          return JSON.stringify({
+            ok: false,
+            error: {
+              code: 'CAPABILITY_UNAVAILABLE',
+              message: 'No managed I/O execution is active.',
+            },
+          });
+        }
+        return JSON.stringify(
+          await activeManagedIo.callRaw(method, JSON.parse(payload)),
+        );
+      } catch (error) {
+        return JSON.stringify({
+          ok: false,
+          error: { code: error.code, message: error.message },
+        });
+      }
+    },
   });
   const bootstrap = vm.compileFunction(
     BOOTSTRAP_SOURCE,
@@ -807,6 +964,7 @@ function initialize(message) {
     homeDir: String(message.homeDir),
     tmpDir: String(message.tmpDir),
     preloadCua: message.preloadCua === true,
+    desktopLease: message.desktopLease === true,
     moduleRoots: [...message.moduleRoots],
     readableRoots: [...message.readableRoots],
   };
@@ -931,6 +1089,19 @@ async function handleExec(message) {
     value: (value) => guardAsyncIterable(exec, value),
   });
   activeExec = exec;
+  exec.managedIoLimits = message.io?.limits;
+  activeManagedIo = message.io?.enabled
+    ? createManagedIo({
+        sendFrame: send,
+        execId: message.execId,
+        retryTimestamp: message.io.retryTimestamp,
+        mintRequestId: (seed) =>
+          `r1.${seed}.${randomBytes(16).toString('hex')}`,
+        limits: message.io.limits,
+        signal: exec.abortController.signal,
+      })
+    : null;
+  setCurrentManagedIo(activeManagedIo);
   let cellModule = null;
   try {
     await asyncContext.run({ execId: message.execId }, async () => {
@@ -980,8 +1151,15 @@ async function handleExec(message) {
           if (exec.cancelRequested || activeExec !== exec)
             throw new CellCancelledError();
           const runtime = untrustedContext.nodeRepl;
+          // Only a participating broker gates Computer Use; the legacy server
+          // keeps the upstream facade outside the desktop lease.
           Object.defineProperty(untrustedContext, 'cua', {
-            value: createCua(runtime),
+            value: config.desktopLease
+              ? gateCua(createCua(runtime), desktopHost, desktopHost.invoke, {
+                  barrier: trackDesktopCall,
+                  observedAt: () => new Date().toISOString(),
+                })
+              : createCua(runtime),
             enumerable: true,
           });
           untrustedContext.cua.rewriteDocumentation();
@@ -995,6 +1173,7 @@ async function handleExec(message) {
       if (activeExec.cancelRequested) throw new CellCancelledError();
       bindings = readSuccessfulBindings(cell.module, message.bindingExports);
     });
+    const usage = usageObservation();
     send({
       type: 'execResult',
       execId: message.execId,
@@ -1002,6 +1181,7 @@ async function handleExec(message) {
       bindingNames: sortedBindingNames(),
       rawTextTruncated: activeExec.rawTextTruncated,
       imagesDropped: activeExec.imagesDropped,
+      ...(usage === null ? {} : { usage }),
     });
   } catch (error) {
     const described = describeThrown(error);
@@ -1031,6 +1211,7 @@ async function handleExec(message) {
     } else {
       restoreBindings(entryBindings);
     }
+    const usage = usageObservation();
     send({
       type: 'execResult',
       execId: message.execId,
@@ -1043,8 +1224,12 @@ async function handleExec(message) {
       ...(described.stack ? { errorStack: described.stack } : {}),
       ...(described.code ? { errorCode: described.code } : {}),
       ...(described.details ? { errorDetails: described.details } : {}),
+      ...(usage === null ? {} : { usage }),
     });
   } finally {
+    setCurrentManagedIo(null);
+    activeManagedIo?.settle();
+    activeManagedIo = null;
     activeExec = null;
   }
 }
@@ -1082,9 +1267,19 @@ async function shutdown(removeSessionTmpDir = false) {
   shuttingDown = true;
   activeExec?.abortController.abort();
   clearAllTimers();
-  const forceExit = hostSetTimeout(() => process.exit(0), 2000);
+  const forceExit = hostSetTimeout(() => {
+    try {
+      signalKernelGroup('SIGKILL');
+    } finally {
+      process.exit(0);
+    }
+  }, 2000);
   forceExit.unref();
   try {
+    desktopHost.dispose();
+    for (const entry of processTreePending.values())
+      entry.reject(new Error('the kernel is shutting down'));
+    processTreePending.clear();
     await untrustedContext?.cua?.[Symbol.asyncDispose]?.();
   } catch (error) {
     process.stderr.write(
@@ -1100,9 +1295,81 @@ async function shutdown(removeSessionTmpDir = false) {
       // The orphan is already exiting; cleanup remains best-effort.
     }
   }
+  let finishing = false;
+  const finish = async () => {
+    if (finishing) return;
+    finishing = true;
+    try {
+      await stopKernelGroup();
+    } catch (error) {
+      process.stderr.write(
+        `Kernel process group cleanup failed: ${error.message}\n`,
+      );
+    }
+    process.exit(0);
+  };
   protocolInput.destroy();
-  protocolOutput.end(() => process.exit(0));
-  hostSetTimeout(() => process.exit(0), 100).unref();
+  protocolOutput.end(finish);
+  hostSetTimeout(finish, 100).unref();
+}
+
+function signalKernelGroup(signal) {
+  if (process.platform === 'win32' || process.pid <= 1) return false;
+  // The detached kernel is still alive, so its PID cannot have been reused by
+  // a different group. Nothing signals this group from here after kernel exit.
+  try {
+    process.kill(-process.pid, signal);
+    return true;
+  } catch (error) {
+    if (error.code === 'ESRCH') return false;
+    throw error;
+  }
+}
+
+function kernelGroupHasMembers() {
+  return new Promise((resolve) => {
+    const ps = execFile(
+      '/bin/ps',
+      ['-A', '-o', 'pid=', '-o', 'pgid=', '-o', 'stat='],
+      {
+        env: { LC_ALL: 'C' },
+        timeout: 250,
+        killSignal: 'SIGKILL',
+        maxBuffer: 1024 * 1024,
+      },
+      (error, stdout) => {
+        if (error) return resolve(undefined);
+        let ownGroup = false;
+        let members = false;
+        for (const line of stdout.trim().split('\n')) {
+          const match = /^\s*(\d+)\s+(\d+)\s+(\S+)\s*$/.exec(line);
+          if (!match) return resolve(undefined);
+          const [, pid, group, state] = match;
+          if (Number(pid) === process.pid)
+            ownGroup = Number(group) === process.pid;
+          else if (
+            Number(group) === process.pid &&
+            Number(pid) !== ps.pid &&
+            !state.startsWith('Z')
+          )
+            members = true;
+        }
+        resolve(ownGroup ? members : undefined);
+      },
+    );
+  });
+}
+
+async function stopKernelGroup() {
+  if (process.platform === 'win32' || process.pid <= 1) return;
+  if ((await kernelGroupHasMembers()) === false) return;
+  if (!signalKernelGroup('SIGTERM')) return;
+  const deadline = performance.now() + 500;
+  while (performance.now() < deadline) {
+    await new Promise((resolve) => hostSetTimeout(resolve, 50));
+    if ((await kernelGroupHasMembers()) === false) return;
+  }
+  signalKernelGroup('SIGKILL');
 }
 
 function fatal(error) {
@@ -1121,6 +1388,38 @@ function routeMessage(message) {
   }
   if (message.type === 'cancel') {
     handleCancel(message);
+    return;
+  }
+  if (message.type === 'ioResult') {
+    activeManagedIo?.handleResult(message);
+    return;
+  }
+  if (message.type === 'processTreeResult') {
+    const entry = processTreePending.get(message.callId);
+    if (entry === undefined) return;
+    processTreePending.delete(message.callId);
+    const result = message.result;
+    if (result && typeof result === 'object' && result.ok === true) {
+      entry.resolve(result.value);
+      return;
+    }
+    const failure = result && typeof result === 'object' ? result.error : null;
+    const error = new Error(
+      failure && typeof failure.message === 'string'
+        ? failure.message
+        : 'The process snapshot failed.',
+    );
+    error.code =
+      failure && typeof failure.code === 'string'
+        ? failure.code
+        : 'NATIVE_ERROR';
+    if (failure && typeof failure.capability === 'string')
+      error.capability = failure.capability;
+    entry.reject(error);
+    return;
+  }
+  if (message.type === 'desktopResult') {
+    desktopHost.handleResult(message);
     return;
   }
   operationChain = operationChain

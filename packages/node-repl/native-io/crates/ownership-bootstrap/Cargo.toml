@@ -1,0 +1,27 @@
+[package]
+name = "node-repl-ownership-bootstrap"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+name = "ownership_bootstrap"
+path = "src/lib.rs"
+crate-type = ["cdylib"]
+
+[features]
+delegated-cgroup-tests = ["ownership-core/delegated-cgroup-tests"]
+# Test-only clock seam, forwarded so a staged addon shares the worker's offset.
+# A product build passes no feature.
+test-seams = ["ownership-core/test-seams"]
+
+[dependencies]
+ownership-core = { package = "node-repl-ownership-core", path = "../ownership-core" }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys.workspace = true
+
+# Symbol resolution on Unix resolves Node-API and libuv from the loading
+# executable with dlsym(RTLD_DEFAULT), so only the libc bindings are needed.
+[target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
+libc = '=0.2.191'

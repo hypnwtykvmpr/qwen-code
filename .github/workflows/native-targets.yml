@@ -1,0 +1,128 @@
+name: Native targets
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Exercise x64 and arm64 on Windows, macOS, and glibc Linux using hosted
+# runners. Installed-package smoke runs on targets admitted by the loader.
+# macOS x64 and Linux arm64 use the development bundle for native runtime tests.
+# The I/O selection covers contracts and lifecycle. Desktop, SSH, and
+# performance suites belong in separate host qualification.
+jobs:
+  qualify:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {
+              target: win32-x64,
+              runs-on: windows-2025,
+              platform: win32,
+              arch: x64,
+            }
+          - {
+              target: win32-arm64,
+              runs-on: windows-11-arm,
+              platform: win32,
+              arch: arm64,
+            }
+          - {
+              target: linux-x64,
+              runs-on: ubuntu-24.04,
+              platform: linux,
+              arch: x64,
+            }
+          - {
+              target: linux-arm64,
+              runs-on: ubuntu-24.04-arm,
+              platform: linux,
+              arch: arm64,
+            }
+          - {
+              target: darwin-x64,
+              runs-on: macos-15-intel,
+              platform: darwin,
+              arch: x64,
+            }
+          - {
+              target: darwin-arm64,
+              runs-on: macos-15,
+              platform: darwin,
+              arch: arm64,
+            }
+    runs-on: ${{ matrix.runs-on }}
+    timeout-minutes: 90
+    env:
+      EXPECTED_PLATFORM: ${{ matrix.platform }}
+      EXPECTED_ARCH: ${{ matrix.arch }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version-file: .nvmrc
+          architecture: ${{ matrix.arch }}
+      - name: Assert the requested operating system and architecture
+        run: |
+          node --input-type=module <<'NODE'
+          if (process.platform !== process.env.EXPECTED_PLATFORM || process.arch !== process.env.EXPECTED_ARCH) {
+            throw new Error(`runtime ${process.platform}-${process.arch} does not match the requested native target ${process.env.EXPECTED_PLATFORM}-${process.env.EXPECTED_ARCH}`);
+          }
+          console.log(`target-assertion-ok ${process.platform}-${process.arch}`);
+          NODE
+      - name: Install locked dependencies
+        run: |
+          corepack enable
+          corepack pnpm install --frozen-lockfile
+      - name: Fetch locked Rust dependencies
+        working-directory: packages/node-repl/native-io
+        run: |
+          cargo fetch --locked
+          cargo fetch --locked --manifest-path crates/worker-fixture/Cargo.toml
+      - name: Build the browser and desktop SDK
+        run: corepack pnpm -r --filter @qwen-code/browser-use --filter @qwen-code/cua-sdk run build
+      - name: Build the development native bundle
+        if: matrix.target == 'darwin-x64' || matrix.target == 'linux-arm64'
+        working-directory: packages/node-repl
+        run: npm run build:native
+      - name: Verify the installed native package
+        if: matrix.target != 'darwin-x64' && matrix.target != 'linux-arm64'
+        env:
+          NATIVE_TARGET: ${{ matrix.target }}
+        run: |
+          pack_dir="$(mktemp -d)"
+          npm pack --workspace @qwen-code/cua-sdk --workspace @qwen-code/browser-use \
+            --ignore-scripts --pack-destination "$pack_dir"
+          node packages/node-repl/scripts/verify-package.mjs \
+            --native-expectation "$NATIVE_TARGET" --skip-registry-check \
+            --sdk-tarball "$pack_dir"/qwen-code-cua-sdk-*.tgz \
+            --browser-tarball "$pack_dir"/qwen-code-browser-use-*.tgz
+      - name: Typecheck
+        run: npm run typecheck
+      - name: Typecheck the io lane
+        working-directory: packages/node-repl
+        run: npm run typecheck:io
+      - name: Unit tests
+        run: npm test
+      - name: Native worker suite
+        working-directory: packages/node-repl/native-io
+        run: cargo test --locked --workspace
+      - name: Native worker fixture suite
+        working-directory: packages/node-repl/native-io
+        run: cargo test --locked --manifest-path crates/worker-fixture/Cargo.toml --target-dir target-fixture
+      - name: Targeted io contract and lifecycle suite
+        working-directory: packages/node-repl
+        run: npm run test:io -- tests/io/contracts.test.ts tests/io/evidence.test.ts tests/io/helpers.test.ts tests/io/output.test.ts tests/io/unix-contract.test.ts tests/io/native-contract.test.ts tests/io/process.test.ts
+      - name: io probe suite
+        working-directory: packages/node-repl
+        run: npm run test:io:probe

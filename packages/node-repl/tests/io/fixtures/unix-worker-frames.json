@@ -1,0 +1,1950 @@
+{
+  "hello": {
+    "kind": "worker-hello",
+    "protocolVersion": "1.0",
+    "hostId": "h",
+    "brokerInstance": "b",
+    "sessionId": "s",
+    "generation": 4,
+    "workerIncarnation": "inc",
+    "incarnationEpoch": 9,
+    "nonce": "n",
+    "platform": {
+      "os": "linux",
+      "arch": "x64",
+      "osBuild": ""
+    },
+    "capabilities": {
+      "terminal": true,
+      "userPipes": true,
+      "oneWayPipes": true,
+      "pipelines": true,
+      "diagnostics": false,
+      "detail": "duplex local and unix-socket endpoints, one-way FIFO endpoints, and strict or managed-consumer linear pipelines with per-stage stderr, a graph deadline, independent stage deadlines and worker-owned relay edges"
+    },
+    "limits": {},
+    "cleanup": {
+      "scope": "process-group",
+      "certainty": "uncertain",
+      "jobEmptiness": "unknown"
+    },
+    "build": {
+      "version": "0.26.0",
+      "targetTriple": "<target-triple>"
+    }
+  },
+  "pipeListenAck": {
+    "v": 1,
+    "epoch": 9,
+    "kind": "pipe-listen-ack",
+    "transport": "native-pipe",
+    "requestId": "r",
+    "endpointId": "e",
+    "accepted": true,
+    "listenerId": "l",
+    "resolved": {
+      "kind": "unix-socket",
+      "path": "/run/user/1000/nr-x.sock"
+    }
+  },
+  "pipeFifoListenAck": {
+    "v": 1,
+    "epoch": 9,
+    "kind": "pipe-listen-ack",
+    "transport": "native-pipe",
+    "requestId": "rf",
+    "endpointId": "ef",
+    "accepted": true,
+    "streamNumber": 6,
+    "peer": null,
+    "listenerId": "lf",
+    "direction": "read",
+    "resolved": {
+      "kind": "fifo",
+      "path": "/run/user/1000/nr-f.fifo",
+      "direction": "read"
+    }
+  },
+  "pipeOpen": {
+    "v": 1,
+    "epoch": 9,
+    "kind": "open",
+    "streamNumber": 3,
+    "operationId": null,
+    "endpointId": "e",
+    "direction": "out",
+    "media": "bytes",
+    "owner": {
+      "hostId": "h",
+      "brokerInstance": "b",
+      "sessionId": "s",
+      "generation": 4
+    },
+    "workerIncarnation": "inc",
+    "kindName": "endpoint-source",
+    "halfClose": "unsupported",
+    "finalOffset": null
+  },
+  "pipelineReserveAck": {
+    "v": 1,
+    "epoch": 9,
+    "kind": "reserve-ack",
+    "requestId": "r",
+    "reservationId": 1,
+    "operationId": "op",
+    "workerIncarnation": "inc",
+    "graph": {
+      "kind": "pipeline",
+      "stages": [
+        {
+          "index": 0,
+          "stdin": 3,
+          "stdout": 4,
+          "stderr": 5
+        },
+        {
+          "index": 1,
+          "stdin": 6,
+          "stdout": 7,
+          "stderr": 8
+        }
+      ]
+    },
+    "streams": {
+      "stdin": 3,
+      "stdout": 7,
+      "stderr": 5
+    },
+    "outputCredit": {
+      "stdout": {
+        "producerBufferedBytes": 65536,
+        "maxBatchBytes": 65536
+      },
+      "stderr": [
+        {
+          "stageIndex": 0,
+          "producerBufferedBytes": 65536,
+          "maxBatchBytes": 65536
+        },
+        {
+          "stageIndex": 1,
+          "producerBufferedBytes": 65536,
+          "maxBatchBytes": 65536
+        }
+      ]
+    },
+    "pipelineStageDeadlines": 1
+  },
+  "pipelineSpawnAck": {
+    "v": 1,
+    "epoch": 9,
+    "kind": "spawn-pipeline-ack",
+    "requestId": "r",
+    "operationId": "op",
+    "reservationId": "1",
+    "accepted": true,
+    "stages": [
+      {
+        "index": 0,
+        "state": "launched",
+        "pid": null,
+        "error": null
+      },
+      {
+        "index": 1,
+        "state": "launched",
+        "pid": null,
+        "error": null
+      }
+    ]
+  },
+  "pipelineOpenStdout": {
+    "v": 1,
+    "epoch": 9,
+    "kind": "open",
+    "streamNumber": 7,
+    "operationId": "op",
+    "endpointId": null,
+    "direction": "out",
+    "media": "bytes",
+    "owner": {
+      "hostId": "h",
+      "brokerInstance": "b",
+      "sessionId": "s",
+      "generation": 4
+    },
+    "workerIncarnation": "inc",
+    "kindName": "process-stdout",
+    "halfClose": "unsupported",
+    "finalOffset": null
+  },
+  "pipelineOpenStderr": {
+    "v": 1,
+    "epoch": 9,
+    "kind": "open",
+    "streamNumber": 8,
+    "operationId": "op",
+    "endpointId": null,
+    "direction": "out",
+    "media": "bytes",
+    "owner": {
+      "hostId": "h",
+      "brokerInstance": "b",
+      "sessionId": "s",
+      "generation": 4
+    },
+    "workerIncarnation": "inc",
+    "kindName": "process-stderr",
+    "halfClose": "unsupported",
+    "finalOffset": null
+  },
+  "pipelineOpenStdin": {
+    "v": 1,
+    "epoch": 9,
+    "kind": "open",
+    "streamNumber": 3,
+    "operationId": "op",
+    "endpointId": null,
+    "direction": "in",
+    "media": "bytes",
+    "owner": {
+      "hostId": "h",
+      "brokerInstance": "b",
+      "sessionId": "s",
+      "generation": 4
+    },
+    "workerIncarnation": "inc",
+    "kindName": "process-stdin",
+    "halfClose": "unsupported",
+    "finalOffset": null
+  },
+  "stageExit": {
+    "v": 1,
+    "epoch": 9,
+    "kind": "stage-exit",
+    "operationId": "op",
+    "stageIndex": 1,
+    "exitCode": 3,
+    "signal": null,
+    "coreDump": false,
+    "atNativeMs": 1234,
+    "certainty": "proved",
+    "terminated": false,
+    "timedOut": false
+  },
+  "closeAck": {
+    "v": 1,
+    "epoch": 9,
+    "kind": "close-ack",
+    "requestId": "rc",
+    "operationId": "op",
+    "streamNumber": 3,
+    "direction": "in",
+    "finalOffset": 0,
+    "acceptedBytes": 0,
+    "writtenBytes": 0
+  },
+  "cleanup": {
+    "v": 1,
+    "epoch": 9,
+    "kind": "cleanup",
+    "operationId": "op",
+    "cleanup": {
+      "scope": "process-group",
+      "certainty": "uncertain",
+      "jobEmptiness": "unknown",
+      "pendingIo": "none",
+      "finalization": "pending",
+      "termination": "not-requested"
+    }
+  },
+  "releaseAnswer": {
+    "v": 1,
+    "epoch": 9,
+    "kind": "cleanup",
+    "requestId": "rr",
+    "operationId": "op",
+    "found": true,
+    "cleanup": {
+      "scope": "process-group",
+      "certainty": "uncertain",
+      "jobEmptiness": "unknown",
+      "pendingIo": "none",
+      "finalization": "pending",
+      "termination": "not-requested"
+    }
+  },
+  "terminalReserveAck": {
+    "v": 1,
+    "epoch": 9,
+    "kind": "reserve-ack",
+    "requestId": "rt",
+    "operationId": "opt",
+    "workerIncarnation": "inc",
+    "terminalProtocol": 1,
+    "reservationId": 1,
+    "terminal": {
+      "cols": 100,
+      "rows": 30,
+      "streams": {
+        "input": 3,
+        "output": 4
+      }
+    },
+    "outputCredit": {
+      "producerBufferedBytes": 65536,
+      "maxBatchBytes": 65536
+    }
+  },
+  "terminalReserveRefusal": {
+    "v": 1,
+    "epoch": 9,
+    "kind": "reserve-ack",
+    "requestId": "rt2",
+    "operationId": "opt2",
+    "accepted": false,
+    "error": {
+      "code": "ARGUMENT_INVALID",
+      "phase": "admission",
+      "message": "terminal geometry must be two positive integers at most 1000",
+      "retryable": false,
+      "certainty": "proved"
+    }
+  },
+  "terminalSpawnAck": {
+    "v": 1,
+    "epoch": 9,
+    "kind": "spawn-terminal-ack",
+    "requestId": "st",
+    "operationId": "opt",
+    "reservationId": 1,
+    "accepted": true,
+    "error": null,
+    "terminal": {
+      "version": 1,
+      "revision": 1,
+      "streams": {
+        "input": 3,
+        "output": 4
+      },
+      "launch": {
+        "state": "launched",
+        "pid": 4242,
+        "error": null
+      },
+      "geometry": {
+        "cols": 100,
+        "rows": 30,
+        "requestId": "st"
+      },
+      "console": {
+        "kind": "unix-pty",
+        "creation": "created",
+        "closeRequested": false,
+        "closeReturned": false
+      },
+      "input": {
+        "source": "pipe",
+        "counters": {
+          "accepted": 0,
+          "written": 0,
+          "discarded": 0,
+          "peerRead": null,
+          "retained": 0
+        },
+        "fence": null,
+        "closed": false,
+        "discarded": null
+      },
+      "output": {
+        "readOffset": 0,
+        "acknowledgedOffset": 0,
+        "end": null,
+        "closed": false,
+        "discarded": null
+      },
+      "control": {
+        "active": null,
+        "queued": []
+      },
+      "closes": [],
+      "interrupt": "not-requested",
+      "decision": null,
+      "failure": null,
+      "exit": null,
+      "deadline": null,
+      "cleanup": {
+        "scope": "process-group",
+        "termination": "not-requested",
+        "jobEmptiness": "unknown",
+        "pendingIo": "none",
+        "finalization": "pending",
+        "certainty": "uncertain"
+      }
+    }
+  },
+  "terminalSpawnFailure": {
+    "v": 1,
+    "epoch": 9,
+    "kind": "spawn-terminal-ack",
+    "requestId": "st",
+    "operationId": "opt",
+    "reservationId": 1,
+    "accepted": false,
+    "error": {
+      "code": "NATIVE_ERROR",
+      "phase": "launch",
+      "message": "the terminal program could not be executed",
+      "retryable": false,
+      "certainty": "proved"
+    },
+    "terminal": {
+      "version": 1,
+      "revision": 1,
+      "streams": {
+        "input": 3,
+        "output": 4
+      },
+      "launch": {
+        "state": "failed",
+        "pid": null,
+        "error": {
+          "code": "NATIVE_ERROR",
+          "phase": "launch",
+          "message": "the terminal program could not be executed",
+          "retryable": false,
+          "certainty": "proved"
+        }
+      },
+      "geometry": {
+        "cols": 100,
+        "rows": 30,
+        "requestId": "st"
+      },
+      "console": {
+        "kind": "unix-pty",
+        "creation": "created",
+        "closeRequested": false,
+        "closeReturned": false
+      },
+      "input": {
+        "source": "pipe",
+        "counters": {
+          "accepted": 0,
+          "written": 0,
+          "discarded": 0,
+          "peerRead": null,
+          "retained": 0
+        },
+        "fence": null,
+        "closed": false,
+        "discarded": null
+      },
+      "output": {
+        "readOffset": 0,
+        "acknowledgedOffset": 0,
+        "end": null,
+        "closed": false,
+        "discarded": null
+      },
+      "control": {
+        "active": null,
+        "queued": []
+      },
+      "closes": [],
+      "interrupt": "not-requested",
+      "decision": null,
+      "failure": null,
+      "exit": null,
+      "deadline": null,
+      "cleanup": {
+        "scope": "process-group",
+        "termination": "not-requested",
+        "jobEmptiness": "unknown",
+        "pendingIo": "none",
+        "finalization": "pending",
+        "certainty": "uncertain"
+      }
+    }
+  },
+  "terminalOpenInput": {
+    "v": 1,
+    "epoch": 9,
+    "kind": "open",
+    "streamNumber": 3,
+    "operationId": "opt",
+    "endpointId": null,
+    "direction": "in",
+    "media": "terminal",
+    "owner": {
+      "hostId": "h",
+      "brokerInstance": "b",
+      "sessionId": "s",
+      "generation": 4
+    },
+    "workerIncarnation": "inc",
+    "kindName": "terminal-input",
+    "halfClose": "unsupported",
+    "finalOffset": null
+  },
+  "terminalOpenOutput": {
+    "v": 1,
+    "epoch": 9,
+    "kind": "open",
+    "streamNumber": 4,
+    "operationId": "opt",
+    "endpointId": null,
+    "direction": "out",
+    "media": "terminal",
+    "owner": {
+      "hostId": "h",
+      "brokerInstance": "b",
+      "sessionId": "s",
+      "generation": 4
+    },
+    "workerIncarnation": "inc",
+    "kindName": "terminal-output",
+    "halfClose": "unsupported",
+    "finalOffset": null
+  },
+  "terminalEndFrame": {
+    "v": 1,
+    "epoch": 9,
+    "kind": "eof",
+    "operationId": "opt",
+    "streamNumber": 4,
+    "direction": "out",
+    "fact": {
+      "kind": "eof",
+      "finalOffset": 12,
+      "atNativeMs": 1200
+    }
+  },
+  "terminalStateAfterExit": {
+    "v": 1,
+    "epoch": 9,
+    "escalation": null,
+    "kind": "terminal-state",
+    "operationId": "opt",
+    "reservationId": 1,
+    "terminal": {
+      "version": 1,
+      "revision": 2,
+      "streams": {
+        "input": 3,
+        "output": 4
+      },
+      "launch": {
+        "state": "launched",
+        "pid": 4242,
+        "error": null
+      },
+      "geometry": {
+        "cols": 100,
+        "rows": 30,
+        "requestId": "st"
+      },
+      "console": {
+        "kind": "unix-pty",
+        "creation": "created",
+        "closeRequested": false,
+        "closeReturned": false
+      },
+      "input": {
+        "source": "pipe",
+        "counters": {
+          "accepted": 0,
+          "written": 0,
+          "discarded": 0,
+          "peerRead": null,
+          "retained": 0
+        },
+        "fence": null,
+        "closed": false,
+        "discarded": null
+      },
+      "output": {
+        "readOffset": 12,
+        "acknowledgedOffset": 12,
+        "end": {
+          "kind": "eof",
+          "finalOffset": 12,
+          "atNativeMs": 1200
+        },
+        "closed": true,
+        "discarded": null
+      },
+      "control": {
+        "active": null,
+        "queued": []
+      },
+      "closes": [],
+      "interrupt": "not-requested",
+      "decision": {
+        "cause": "exited",
+        "atNativeMs": 1210,
+        "error": null
+      },
+      "failure": null,
+      "exit": {
+        "exitCode": 0,
+        "signal": null,
+        "atNativeMs": 1200,
+        "certainty": "proved",
+        "coreDump": false
+      },
+      "deadline": null,
+      "cleanup": {
+        "scope": "process-group",
+        "termination": "not-requested",
+        "jobEmptiness": "unknown",
+        "pendingIo": "none",
+        "finalization": "pending",
+        "certainty": "uncertain"
+      }
+    }
+  },
+  "terminalStdinCloseAck": {
+    "v": 1,
+    "epoch": 9,
+    "kind": "close-ack",
+    "requestId": "rc",
+    "operationId": "opt",
+    "reservationId": 1,
+    "streamNumber": 3,
+    "direction": "in",
+    "finalOffset": 8,
+    "accepted": true,
+    "error": null,
+    "acceptedBytes": 8,
+    "writtenBytes": 8,
+    "discardedBytes": 0,
+    "fence": "applied",
+    "terminal": {
+      "version": 1,
+      "revision": 2,
+      "streams": {
+        "input": 3,
+        "output": 4
+      },
+      "launch": {
+        "state": "launched",
+        "pid": 4242,
+        "error": null
+      },
+      "geometry": {
+        "cols": 100,
+        "rows": 30,
+        "requestId": "st"
+      },
+      "console": {
+        "kind": "unix-pty",
+        "creation": "created",
+        "closeRequested": false,
+        "closeReturned": false
+      },
+      "input": {
+        "source": "pipe",
+        "counters": {
+          "accepted": 8,
+          "written": 8,
+          "discarded": 0,
+          "peerRead": null,
+          "retained": 0
+        },
+        "fence": {
+          "finalOffset": 8,
+          "fence": "applied"
+        },
+        "closed": true,
+        "discarded": null
+      },
+      "output": {
+        "readOffset": 0,
+        "acknowledgedOffset": 0,
+        "end": null,
+        "closed": false,
+        "discarded": null
+      },
+      "control": {
+        "active": null,
+        "queued": []
+      },
+      "closes": [],
+      "interrupt": "not-requested",
+      "decision": null,
+      "failure": null,
+      "exit": null,
+      "deadline": null,
+      "cleanup": {
+        "scope": "process-group",
+        "termination": "not-requested",
+        "jobEmptiness": "unknown",
+        "pendingIo": "none",
+        "finalization": "pending",
+        "certainty": "uncertain"
+      }
+    }
+  },
+  "terminalStdinCloseQueued": {
+    "v": 1,
+    "epoch": 9,
+    "kind": "close-ack",
+    "requestId": "rc2",
+    "operationId": "opt",
+    "reservationId": 1,
+    "streamNumber": 3,
+    "direction": "in",
+    "finalOffset": 8,
+    "accepted": true,
+    "error": null,
+    "acceptedBytes": 4,
+    "writtenBytes": 4,
+    "discardedBytes": 0,
+    "fence": "queued",
+    "terminal": {
+      "version": 1,
+      "revision": 2,
+      "streams": {
+        "input": 3,
+        "output": 4
+      },
+      "launch": {
+        "state": "launched",
+        "pid": 4242,
+        "error": null
+      },
+      "geometry": {
+        "cols": 100,
+        "rows": 30,
+        "requestId": "st"
+      },
+      "console": {
+        "kind": "unix-pty",
+        "creation": "created",
+        "closeRequested": false,
+        "closeReturned": false
+      },
+      "input": {
+        "source": "pipe",
+        "counters": {
+          "accepted": 4,
+          "written": 4,
+          "discarded": 0,
+          "peerRead": null,
+          "retained": 0
+        },
+        "fence": {
+          "finalOffset": 8,
+          "fence": "queued"
+        },
+        "closed": false,
+        "discarded": null
+      },
+      "output": {
+        "readOffset": 0,
+        "acknowledgedOffset": 0,
+        "end": null,
+        "closed": false,
+        "discarded": null
+      },
+      "control": {
+        "active": null,
+        "queued": []
+      },
+      "closes": [],
+      "interrupt": "not-requested",
+      "decision": null,
+      "failure": null,
+      "exit": null,
+      "deadline": null,
+      "cleanup": {
+        "scope": "process-group",
+        "termination": "not-requested",
+        "jobEmptiness": "unknown",
+        "pendingIo": "none",
+        "finalization": "pending",
+        "certainty": "uncertain"
+      }
+    }
+  },
+  "terminalStdinCloseRefusal": {
+    "v": 1,
+    "epoch": 9,
+    "kind": "close-ack",
+    "requestId": "rc3",
+    "operationId": "opt",
+    "reservationId": 1,
+    "streamNumber": 3,
+    "direction": "in",
+    "finalOffset": 4,
+    "accepted": false,
+    "error": {
+      "code": "STREAM_CLOSED",
+      "phase": "close",
+      "retryable": false,
+      "message": "the terminal input is already closed",
+      "certainty": "proved"
+    },
+    "acceptedBytes": 4,
+    "writtenBytes": 4,
+    "discardedBytes": 0,
+    "fence": null,
+    "terminal": {
+      "version": 1,
+      "revision": 2,
+      "streams": {
+        "input": 3,
+        "output": 4
+      },
+      "launch": {
+        "state": "launched",
+        "pid": 4242,
+        "error": null
+      },
+      "geometry": {
+        "cols": 100,
+        "rows": 30,
+        "requestId": "st"
+      },
+      "console": {
+        "kind": "unix-pty",
+        "creation": "created",
+        "closeRequested": false,
+        "closeReturned": false
+      },
+      "input": {
+        "source": "pipe",
+        "counters": {
+          "accepted": 4,
+          "written": 4,
+          "discarded": 0,
+          "peerRead": null,
+          "retained": 0
+        },
+        "fence": {
+          "finalOffset": 8,
+          "fence": "queued"
+        },
+        "closed": false,
+        "discarded": null
+      },
+      "output": {
+        "readOffset": 0,
+        "acknowledgedOffset": 0,
+        "end": null,
+        "closed": false,
+        "discarded": null
+      },
+      "control": {
+        "active": null,
+        "queued": []
+      },
+      "closes": [],
+      "interrupt": "not-requested",
+      "decision": null,
+      "failure": null,
+      "exit": null,
+      "deadline": null,
+      "cleanup": {
+        "scope": "process-group",
+        "termination": "not-requested",
+        "jobEmptiness": "unknown",
+        "pendingIo": "none",
+        "finalization": "pending",
+        "certainty": "uncertain"
+      }
+    }
+  },
+  "terminalInputDiscarded": {
+    "v": 1,
+    "epoch": 9,
+    "escalation": null,
+    "kind": "terminal-state",
+    "operationId": "opt",
+    "reservationId": 1,
+    "terminal": {
+      "version": 1,
+      "revision": 3,
+      "streams": {
+        "input": 3,
+        "output": 4
+      },
+      "launch": {
+        "state": "launched",
+        "pid": 4242,
+        "error": null
+      },
+      "geometry": {
+        "cols": 100,
+        "rows": 30,
+        "requestId": "st"
+      },
+      "console": {
+        "kind": "unix-pty",
+        "creation": "created",
+        "closeRequested": false,
+        "closeReturned": false
+      },
+      "input": {
+        "source": "pipe",
+        "counters": {
+          "accepted": 8,
+          "written": 5,
+          "discarded": 3,
+          "peerRead": null,
+          "retained": 0
+        },
+        "fence": {
+          "finalOffset": 8,
+          "fence": "applied"
+        },
+        "closed": true,
+        "discarded": {
+          "streamNumber": 3,
+          "direction": "in",
+          "ranges": [
+            {
+              "streamNumber": 3,
+              "direction": "in",
+              "start": 5,
+              "end": 8,
+              "cause": "cancel-discard"
+            }
+          ],
+          "nextCursor": null,
+          "truncated": false,
+          "retainedRanges": 1
+        }
+      },
+      "output": {
+        "readOffset": 0,
+        "acknowledgedOffset": 0,
+        "end": null,
+        "closed": false,
+        "discarded": null
+      },
+      "control": {
+        "active": null,
+        "queued": []
+      },
+      "closes": [],
+      "interrupt": "not-requested",
+      "decision": null,
+      "failure": null,
+      "exit": null,
+      "deadline": null,
+      "cleanup": {
+        "scope": "process-group",
+        "termination": "not-requested",
+        "jobEmptiness": "unknown",
+        "pendingIo": "none",
+        "finalization": "pending",
+        "certainty": "uncertain"
+      }
+    }
+  },
+  "terminalInputCredit": {
+    "v": 1,
+    "epoch": 9,
+    "kind": "credit",
+    "streamNumber": 3,
+    "direction": "in",
+    "bytes": 65536
+  },
+  "terminalCloseInAck": {
+    "v": 1,
+    "epoch": 9,
+    "kind": "terminal-close-ack",
+    "requestId": "rc",
+    "operationId": "opt",
+    "reservationId": 1,
+    "accepted": true,
+    "error": null,
+    "terminal": {
+      "version": 1,
+      "revision": 3,
+      "streams": {
+        "input": 3,
+        "output": 4
+      },
+      "launch": {
+        "state": "launched",
+        "pid": 4242,
+        "error": null
+      },
+      "geometry": {
+        "cols": 100,
+        "rows": 30,
+        "requestId": "st"
+      },
+      "console": {
+        "kind": "unix-pty",
+        "creation": "created",
+        "closeRequested": false,
+        "closeReturned": false
+      },
+      "input": {
+        "source": "pipe",
+        "counters": {
+          "accepted": 8,
+          "written": 8,
+          "discarded": 0,
+          "peerRead": null,
+          "retained": 0
+        },
+        "fence": {
+          "finalOffset": 8,
+          "fence": "applied"
+        },
+        "closed": true,
+        "discarded": null
+      },
+      "output": {
+        "readOffset": 0,
+        "acknowledgedOffset": 0,
+        "end": null,
+        "closed": false,
+        "discarded": null
+      },
+      "control": {
+        "active": null,
+        "queued": []
+      },
+      "closes": [
+        {
+          "requestId": "rc",
+          "direction": "in",
+          "requestedFinalOffset": 8,
+          "finalOffset": 8,
+          "drainDeadlineNativeMs": 5000,
+          "closedDirections": ["in"],
+          "error": null
+        }
+      ],
+      "interrupt": "not-requested",
+      "decision": null,
+      "failure": null,
+      "exit": null,
+      "deadline": null,
+      "cleanup": {
+        "scope": "process-group",
+        "termination": "not-requested",
+        "jobEmptiness": "unknown",
+        "pendingIo": "none",
+        "finalization": "pending",
+        "certainty": "uncertain"
+      }
+    }
+  },
+  "terminalCloseOutAck": {
+    "v": 1,
+    "epoch": 9,
+    "kind": "terminal-close-ack",
+    "requestId": "rc2",
+    "operationId": "opt",
+    "reservationId": 1,
+    "accepted": true,
+    "error": null,
+    "terminal": {
+      "version": 1,
+      "revision": 4,
+      "streams": {
+        "input": 3,
+        "output": 4
+      },
+      "launch": {
+        "state": "launched",
+        "pid": 4242,
+        "error": null
+      },
+      "geometry": {
+        "cols": 100,
+        "rows": 30,
+        "requestId": "st"
+      },
+      "console": {
+        "kind": "unix-pty",
+        "creation": "created",
+        "closeRequested": false,
+        "closeReturned": false
+      },
+      "input": {
+        "source": "pipe",
+        "counters": {
+          "accepted": 8,
+          "written": 8,
+          "discarded": 0,
+          "peerRead": null,
+          "retained": 0
+        },
+        "fence": {
+          "finalOffset": 8,
+          "fence": "applied"
+        },
+        "closed": true,
+        "discarded": null
+      },
+      "output": {
+        "readOffset": 12,
+        "acknowledgedOffset": 6,
+        "end": {
+          "kind": "forced-close",
+          "observedOffset": 12,
+          "cause": "cancel-discard"
+        },
+        "closed": true,
+        "discarded": {
+          "streamNumber": 4,
+          "direction": "out",
+          "ranges": [
+            {
+              "streamNumber": 4,
+              "direction": "out",
+              "start": 6,
+              "end": 12,
+              "cause": "cancel-discard"
+            }
+          ],
+          "nextCursor": null,
+          "truncated": false,
+          "retainedRanges": 1
+        }
+      },
+      "control": {
+        "active": null,
+        "queued": []
+      },
+      "closes": [
+        {
+          "requestId": "rc",
+          "direction": "in",
+          "requestedFinalOffset": 8,
+          "finalOffset": 8,
+          "drainDeadlineNativeMs": 5000,
+          "closedDirections": ["in"],
+          "error": null
+        },
+        {
+          "requestId": "rc2",
+          "direction": "out",
+          "requestedFinalOffset": null,
+          "finalOffset": null,
+          "drainDeadlineNativeMs": 5000,
+          "closedDirections": ["out"],
+          "error": null
+        }
+      ],
+      "interrupt": "not-requested",
+      "decision": null,
+      "failure": null,
+      "exit": null,
+      "deadline": null,
+      "cleanup": {
+        "scope": "process-group",
+        "termination": "not-requested",
+        "jobEmptiness": "unknown",
+        "pendingIo": "none",
+        "finalization": "pending",
+        "certainty": "uncertain"
+      }
+    }
+  },
+  "terminalCloseWholeAck": {
+    "v": 1,
+    "epoch": 9,
+    "kind": "terminal-close-ack",
+    "requestId": "rc3",
+    "operationId": "opt",
+    "reservationId": 1,
+    "accepted": true,
+    "error": null,
+    "terminal": {
+      "version": 1,
+      "revision": 5,
+      "streams": {
+        "input": 3,
+        "output": 4
+      },
+      "launch": {
+        "state": "launched",
+        "pid": 4242,
+        "error": null
+      },
+      "geometry": {
+        "cols": 100,
+        "rows": 30,
+        "requestId": "st"
+      },
+      "console": {
+        "kind": "unix-pty",
+        "creation": "created",
+        "closeRequested": true,
+        "closeReturned": true
+      },
+      "input": {
+        "source": "pipe",
+        "counters": {
+          "accepted": 8,
+          "written": 8,
+          "discarded": 0,
+          "peerRead": null,
+          "retained": 0
+        },
+        "fence": {
+          "finalOffset": 8,
+          "fence": "applied"
+        },
+        "closed": true,
+        "discarded": null
+      },
+      "output": {
+        "readOffset": 12,
+        "acknowledgedOffset": 6,
+        "end": {
+          "kind": "forced-close",
+          "observedOffset": 12,
+          "cause": "cancel-discard"
+        },
+        "closed": true,
+        "discarded": {
+          "streamNumber": 4,
+          "direction": "out",
+          "ranges": [
+            {
+              "streamNumber": 4,
+              "direction": "out",
+              "start": 6,
+              "end": 12,
+              "cause": "cancel-discard"
+            }
+          ],
+          "nextCursor": null,
+          "truncated": false,
+          "retainedRanges": 1
+        }
+      },
+      "control": {
+        "active": null,
+        "queued": []
+      },
+      "closes": [
+        {
+          "requestId": "rc",
+          "direction": "in",
+          "requestedFinalOffset": 8,
+          "finalOffset": 8,
+          "drainDeadlineNativeMs": 5000,
+          "closedDirections": ["in"],
+          "error": null
+        },
+        {
+          "requestId": "rc2",
+          "direction": "out",
+          "requestedFinalOffset": null,
+          "finalOffset": null,
+          "drainDeadlineNativeMs": 5000,
+          "closedDirections": ["out"],
+          "error": null
+        },
+        {
+          "requestId": "rc3",
+          "direction": null,
+          "requestedFinalOffset": 8,
+          "finalOffset": 8,
+          "drainDeadlineNativeMs": 5000,
+          "closedDirections": ["in", "out"],
+          "error": null
+        }
+      ],
+      "interrupt": "not-requested",
+      "decision": null,
+      "failure": null,
+      "exit": null,
+      "deadline": null,
+      "cleanup": {
+        "scope": "process-group",
+        "termination": "not-requested",
+        "jobEmptiness": "unknown",
+        "pendingIo": "none",
+        "finalization": "pending",
+        "certainty": "uncertain"
+      }
+    }
+  },
+  "terminalResizeAck": {
+    "v": 1,
+    "epoch": 9,
+    "kind": "terminal-resize-ack",
+    "requestId": "rz",
+    "operationId": "opt",
+    "reservationId": 1,
+    "accepted": true,
+    "applied": true,
+    "cols": 120,
+    "rows": 40,
+    "error": null,
+    "terminal": {
+      "version": 1,
+      "revision": 2,
+      "streams": {
+        "input": 3,
+        "output": 4
+      },
+      "launch": {
+        "state": "launched",
+        "pid": 4242,
+        "error": null
+      },
+      "geometry": {
+        "cols": 120,
+        "rows": 40,
+        "requestId": "rz"
+      },
+      "console": {
+        "kind": "unix-pty",
+        "creation": "created",
+        "closeRequested": false,
+        "closeReturned": false
+      },
+      "input": {
+        "source": "pipe",
+        "counters": {
+          "accepted": 0,
+          "written": 0,
+          "discarded": 0,
+          "peerRead": null,
+          "retained": 0
+        },
+        "fence": null,
+        "closed": false,
+        "discarded": null
+      },
+      "output": {
+        "readOffset": 0,
+        "acknowledgedOffset": 0,
+        "end": null,
+        "closed": false,
+        "discarded": null
+      },
+      "control": {
+        "active": null,
+        "queued": []
+      },
+      "closes": [],
+      "interrupt": "not-requested",
+      "decision": null,
+      "failure": null,
+      "exit": null,
+      "deadline": null,
+      "cleanup": {
+        "scope": "process-group",
+        "termination": "not-requested",
+        "jobEmptiness": "unknown",
+        "pendingIo": "none",
+        "finalization": "pending",
+        "certainty": "uncertain"
+      }
+    }
+  },
+  "terminalResizeRefusal": {
+    "v": 1,
+    "epoch": 9,
+    "kind": "terminal-resize-ack",
+    "requestId": "rz2",
+    "operationId": "opt",
+    "reservationId": 1,
+    "accepted": false,
+    "applied": false,
+    "cols": 100,
+    "rows": 30,
+    "error": {
+      "code": "STREAM_CLOSED",
+      "phase": "running",
+      "retryable": false,
+      "message": "the terminal is closing or has no console",
+      "certainty": "proved"
+    },
+    "terminal": {
+      "version": 1,
+      "revision": 2,
+      "streams": {
+        "input": 3,
+        "output": 4
+      },
+      "launch": {
+        "state": "launched",
+        "pid": 4242,
+        "error": null
+      },
+      "geometry": {
+        "cols": 100,
+        "rows": 30,
+        "requestId": "st"
+      },
+      "console": {
+        "kind": "unix-pty",
+        "creation": "created",
+        "closeRequested": false,
+        "closeReturned": false
+      },
+      "input": {
+        "source": "pipe",
+        "counters": {
+          "accepted": 0,
+          "written": 0,
+          "discarded": 0,
+          "peerRead": null,
+          "retained": 0
+        },
+        "fence": null,
+        "closed": false,
+        "discarded": null
+      },
+      "output": {
+        "readOffset": 0,
+        "acknowledgedOffset": 0,
+        "end": null,
+        "closed": false,
+        "discarded": null
+      },
+      "control": {
+        "active": null,
+        "queued": []
+      },
+      "closes": [],
+      "interrupt": "not-requested",
+      "decision": null,
+      "failure": null,
+      "exit": null,
+      "deadline": null,
+      "cleanup": {
+        "scope": "process-group",
+        "termination": "not-requested",
+        "jobEmptiness": "unknown",
+        "pendingIo": "none",
+        "finalization": "pending",
+        "certainty": "uncertain"
+      }
+    }
+  },
+  "terminalInterruptWritten": {
+    "v": 1,
+    "epoch": 9,
+    "escalation": null,
+    "kind": "terminal-state",
+    "operationId": "opt",
+    "reservationId": 1,
+    "terminal": {
+      "version": 1,
+      "revision": 2,
+      "streams": {
+        "input": 3,
+        "output": 4
+      },
+      "launch": {
+        "state": "launched",
+        "pid": 4242,
+        "error": null
+      },
+      "geometry": {
+        "cols": 100,
+        "rows": 30,
+        "requestId": "st"
+      },
+      "console": {
+        "kind": "unix-pty",
+        "creation": "created",
+        "closeRequested": false,
+        "closeReturned": false
+      },
+      "input": {
+        "source": "pipe",
+        "counters": {
+          "accepted": 0,
+          "written": 0,
+          "discarded": 0,
+          "peerRead": null,
+          "retained": 0
+        },
+        "fence": null,
+        "closed": false,
+        "discarded": null
+      },
+      "output": {
+        "readOffset": 0,
+        "acknowledgedOffset": 0,
+        "end": null,
+        "closed": false,
+        "discarded": null
+      },
+      "control": {
+        "active": null,
+        "queued": []
+      },
+      "closes": [],
+      "interrupt": "written",
+      "decision": null,
+      "failure": null,
+      "exit": null,
+      "deadline": null,
+      "cleanup": {
+        "scope": "process-group",
+        "termination": "not-requested",
+        "jobEmptiness": "unknown",
+        "pendingIo": "none",
+        "finalization": "pending",
+        "certainty": "uncertain"
+      }
+    }
+  },
+  "terminalDeadlineDecision": {
+    "v": 1,
+    "epoch": 9,
+    "escalation": null,
+    "kind": "terminal-state",
+    "operationId": "opt",
+    "reservationId": 1,
+    "terminal": {
+      "version": 1,
+      "revision": 2,
+      "streams": {
+        "input": 3,
+        "output": 4
+      },
+      "launch": {
+        "state": "launched",
+        "pid": 4242,
+        "error": null
+      },
+      "geometry": {
+        "cols": 100,
+        "rows": 30,
+        "requestId": "st"
+      },
+      "console": {
+        "kind": "unix-pty",
+        "creation": "created",
+        "closeRequested": false,
+        "closeReturned": false
+      },
+      "input": {
+        "source": "pipe",
+        "counters": {
+          "accepted": 0,
+          "written": 0,
+          "discarded": 0,
+          "peerRead": null,
+          "retained": 0
+        },
+        "fence": null,
+        "closed": false,
+        "discarded": null
+      },
+      "output": {
+        "readOffset": 0,
+        "acknowledgedOffset": 0,
+        "end": null,
+        "closed": false,
+        "discarded": null
+      },
+      "control": {
+        "active": null,
+        "queued": []
+      },
+      "closes": [],
+      "interrupt": "not-requested",
+      "decision": {
+        "cause": "deadline",
+        "atNativeMs": 60005,
+        "error": null
+      },
+      "failure": null,
+      "exit": null,
+      "deadline": {
+        "deadlineNativeMs": 60000,
+        "atNativeMs": 60005
+      },
+      "cleanup": {
+        "scope": "process-group",
+        "termination": "not-requested",
+        "jobEmptiness": "unknown",
+        "pendingIo": "none",
+        "finalization": "pending",
+        "certainty": "uncertain"
+      }
+    }
+  },
+  "terminalCancelledDecision": {
+    "v": 1,
+    "epoch": 9,
+    "escalation": {
+      "gracefulAction": "interrupt",
+      "gracefulDetail": null,
+      "requestedAtNativeMs": 1000,
+      "inputClosedAtNativeMs": 0,
+      "discardedBytes": 0,
+      "forcedAtNativeMs": 0,
+      "forcedScope": null,
+      "cleanupCompletedAtNativeMs": 0
+    },
+    "kind": "terminal-state",
+    "operationId": "opt",
+    "reservationId": 1,
+    "terminal": {
+      "version": 1,
+      "revision": 2,
+      "streams": {
+        "input": 3,
+        "output": 4
+      },
+      "launch": {
+        "state": "launched",
+        "pid": 4242,
+        "error": null
+      },
+      "geometry": {
+        "cols": 100,
+        "rows": 30,
+        "requestId": "st"
+      },
+      "console": {
+        "kind": "unix-pty",
+        "creation": "created",
+        "closeRequested": false,
+        "closeReturned": false
+      },
+      "input": {
+        "source": "pipe",
+        "counters": {
+          "accepted": 0,
+          "written": 0,
+          "discarded": 0,
+          "peerRead": null,
+          "retained": 0
+        },
+        "fence": null,
+        "closed": false,
+        "discarded": null
+      },
+      "output": {
+        "readOffset": 0,
+        "acknowledgedOffset": 0,
+        "end": null,
+        "closed": false,
+        "discarded": null
+      },
+      "control": {
+        "active": null,
+        "queued": []
+      },
+      "closes": [],
+      "interrupt": "not-requested",
+      "decision": {
+        "cause": "cancelled",
+        "atNativeMs": 1000,
+        "error": null
+      },
+      "failure": null,
+      "exit": null,
+      "deadline": null,
+      "cleanup": {
+        "scope": "process-group",
+        "termination": "not-requested",
+        "jobEmptiness": "unknown",
+        "pendingIo": "none",
+        "finalization": "pending",
+        "certainty": "uncertain"
+      }
+    }
+  },
+  "terminalCleanupAnswer": {
+    "v": 1,
+    "epoch": 9,
+    "kind": "cleanup",
+    "operationId": "opt",
+    "found": true,
+    "cleanup": {
+      "scope": "process-group",
+      "termination": "requested",
+      "jobEmptiness": "unknown",
+      "pendingIo": "pending",
+      "finalization": "pending",
+      "certainty": "uncertain"
+    },
+    "terminal": {
+      "version": 1,
+      "revision": 2,
+      "streams": {
+        "input": 3,
+        "output": 4
+      },
+      "launch": {
+        "state": "launched",
+        "pid": 4242,
+        "error": null
+      },
+      "geometry": {
+        "cols": 100,
+        "rows": 30,
+        "requestId": "st"
+      },
+      "console": {
+        "kind": "unix-pty",
+        "creation": "created",
+        "closeRequested": false,
+        "closeReturned": false
+      },
+      "input": {
+        "source": "pipe",
+        "counters": {
+          "accepted": 0,
+          "written": 0,
+          "discarded": 0,
+          "peerRead": null,
+          "retained": 0
+        },
+        "fence": null,
+        "closed": false,
+        "discarded": null
+      },
+      "output": {
+        "readOffset": 0,
+        "acknowledgedOffset": 0,
+        "end": null,
+        "closed": false,
+        "discarded": null
+      },
+      "control": {
+        "active": null,
+        "queued": []
+      },
+      "closes": [],
+      "interrupt": "not-requested",
+      "decision": {
+        "cause": "cancelled",
+        "atNativeMs": 1000,
+        "error": null
+      },
+      "failure": null,
+      "exit": null,
+      "deadline": null,
+      "cleanup": {
+        "scope": "process-group",
+        "termination": "requested",
+        "jobEmptiness": "unknown",
+        "pendingIo": "pending",
+        "finalization": "pending",
+        "certainty": "uncertain"
+      }
+    }
+  },
+  "terminalReleaseAnswer": {
+    "v": 1,
+    "epoch": 9,
+    "kind": "cleanup",
+    "requestId": "rl",
+    "operationId": "opt",
+    "found": true,
+    "cleanup": {
+      "scope": "process-group",
+      "termination": "requested",
+      "jobEmptiness": "unknown",
+      "pendingIo": "pending",
+      "finalization": "pending",
+      "certainty": "uncertain"
+    },
+    "terminal": {
+      "version": 1,
+      "revision": 2,
+      "streams": {
+        "input": 3,
+        "output": 4
+      },
+      "launch": {
+        "state": "launched",
+        "pid": 4242,
+        "error": null
+      },
+      "geometry": {
+        "cols": 100,
+        "rows": 30,
+        "requestId": "st"
+      },
+      "console": {
+        "kind": "unix-pty",
+        "creation": "created",
+        "closeRequested": false,
+        "closeReturned": false
+      },
+      "input": {
+        "source": "pipe",
+        "counters": {
+          "accepted": 0,
+          "written": 0,
+          "discarded": 0,
+          "peerRead": null,
+          "retained": 0
+        },
+        "fence": null,
+        "closed": false,
+        "discarded": null
+      },
+      "output": {
+        "readOffset": 0,
+        "acknowledgedOffset": 0,
+        "end": null,
+        "closed": false,
+        "discarded": null
+      },
+      "control": {
+        "active": null,
+        "queued": []
+      },
+      "closes": [],
+      "interrupt": "not-requested",
+      "decision": {
+        "cause": "cancelled",
+        "atNativeMs": 1000,
+        "error": null
+      },
+      "failure": null,
+      "exit": null,
+      "deadline": null,
+      "cleanup": {
+        "scope": "process-group",
+        "termination": "requested",
+        "jobEmptiness": "unknown",
+        "pendingIo": "pending",
+        "finalization": "pending",
+        "certainty": "uncertain"
+      }
+    }
+  },
+  "terminalFinishedRecord": {
+    "v": 1,
+    "epoch": 9,
+    "escalation": null,
+    "kind": "terminal-record",
+    "operationId": "opt",
+    "reservationId": 1,
+    "cause": "exited",
+    "cleanup": {
+      "scope": "process-group",
+      "termination": "not-requested",
+      "jobEmptiness": "unknown",
+      "pendingIo": "none",
+      "finalization": "pending",
+      "certainty": "uncertain"
+    },
+    "error": null,
+    "terminal": {
+      "version": 1,
+      "revision": 2,
+      "streams": {
+        "input": 3,
+        "output": 4
+      },
+      "launch": {
+        "state": "launched",
+        "pid": 4242,
+        "error": null
+      },
+      "geometry": {
+        "cols": 100,
+        "rows": 30,
+        "requestId": "st"
+      },
+      "console": {
+        "kind": "unix-pty",
+        "creation": "created",
+        "closeRequested": false,
+        "closeReturned": false
+      },
+      "input": {
+        "source": "pipe",
+        "counters": {
+          "accepted": 0,
+          "written": 0,
+          "discarded": 0,
+          "peerRead": null,
+          "retained": 0
+        },
+        "fence": null,
+        "closed": false,
+        "discarded": null
+      },
+      "output": {
+        "readOffset": 12,
+        "acknowledgedOffset": 12,
+        "end": {
+          "kind": "eof",
+          "finalOffset": 12,
+          "atNativeMs": 1200
+        },
+        "closed": true,
+        "discarded": null
+      },
+      "control": {
+        "active": null,
+        "queued": []
+      },
+      "closes": [],
+      "interrupt": "not-requested",
+      "decision": {
+        "cause": "exited",
+        "atNativeMs": 1210,
+        "error": null
+      },
+      "failure": null,
+      "exit": {
+        "exitCode": 0,
+        "signal": null,
+        "atNativeMs": 1200,
+        "certainty": "proved",
+        "coreDump": false
+      },
+      "deadline": null,
+      "cleanup": {
+        "scope": "process-group",
+        "termination": "not-requested",
+        "jobEmptiness": "unknown",
+        "pendingIo": "none",
+        "finalization": "pending",
+        "certainty": "uncertain"
+      }
+    }
+  },
+  "stageExitSignaled": {
+    "v": 1,
+    "epoch": 9,
+    "kind": "stage-exit",
+    "operationId": "op",
+    "stageIndex": 0,
+    "exitCode": null,
+    "signal": "SIGKILL",
+    "coreDump": true,
+    "atNativeMs": 1234,
+    "certainty": "proved",
+    "terminated": false,
+    "timedOut": false
+  },
+  "byteExit": {
+    "v": 1,
+    "kind": "exit",
+    "operationId": "op",
+    "exitCode": 0,
+    "signal": null,
+    "coreDump": false,
+    "atNativeMs": 1200
+  },
+  "byteExitSignaled": {
+    "v": 1,
+    "kind": "exit",
+    "operationId": "op",
+    "exitCode": null,
+    "signal": "SIGKILL",
+    "coreDump": true,
+    "atNativeMs": 1200
+  }
+}

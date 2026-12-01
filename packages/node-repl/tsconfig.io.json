@@ -1,0 +1,22 @@
+{
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "composite": false,
+    "incremental": false,
+    "declaration": false,
+    "declarationMap": false,
+    "sourceMap": false,
+    "allowJs": true,
+    "checkJs": false,
+    "types": ["node", "vitest/globals"]
+  },
+  "include": [
+    "tests/io/**/*.ts",
+    "tests/io/**/*.json",
+    "tests/io-probe/**/*.ts",
+    "vitest.io.config.ts",
+    "vitest.io-probe.config.ts"
+  ],
+  "exclude": ["node_modules", "dist"]
+}

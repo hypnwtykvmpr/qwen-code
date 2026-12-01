@@ -1,0 +1,5 @@
+#!/bin/sh
+set -eu
+
+git diff --cached --check
+exec node .githooks/check-staged-format.mjs

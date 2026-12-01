@@ -15,21 +15,37 @@
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
   "bin": {
-    "node-repl-mcp": "dist/index.js"
+    "node-repl-mcp": "dist/index.js",
+    "node-repl-io-experimental": "dist/experimental.js"
   },
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     },
-    "./package.json": "./package.json"
+    "./package.json": "./package.json",
+    "./experimental": {
+      "types": "./dist/experimental.d.ts",
+      "import": "./dist/experimental.js"
+    }
   },
   "files": [
     "dist",
-    "!dist/**/*.test.*"
+    "!dist/**/*.test.*",
+    "!dist/native/**/.provision-stamp.json",
+    "!dist/native/**/fixtures/**"
   ],
+  "nativeTargetPackages": {
+    "win32-x64": "@qwen-code/node-repl-mcp-win32-x64",
+    "win32-arm64": "@qwen-code/node-repl-mcp-win32-arm64",
+    "linux-x64": "@qwen-code/node-repl-mcp-linux-x64",
+    "linux-arm64": "@qwen-code/node-repl-mcp-linux-arm64",
+    "darwin-x64": "@qwen-code/node-repl-mcp-darwin-x64",
+    "darwin-arm64": "@qwen-code/node-repl-mcp-darwin-arm64"
+  },
   "scripts": {
     "build": "node build.mjs",
+    "build:native": "node build.mjs --native",
     "build:ts": "tsc --build tsconfig.build.json",
     "clean": "rm -rf dist tsconfig.tsbuildinfo tsconfig.build.tsbuildinfo",
     "test": "vitest run",
@@ -38,6 +54,11 @@
     "smoke:mcp": "node scripts/mcp-smoke.mjs",
     "smoke:lifecycle": "node scripts/lifecycle-smoke.mjs",
     "typecheck": "tsc --noEmit",
+    "typecheck:io": "tsc --project tsconfig.io.json --noEmit",
+    "test:io": "vitest run --config vitest.io.config.ts --maxWorkers=1 --no-file-parallelism",
+    "test:native:fixture": "cargo test --manifest-path native-io/crates/worker-fixture/Cargo.toml --target-dir native-io/target-fixture",
+    "test:io:probe": "vitest run --config vitest.io-probe.config.ts --maxWorkers=1 --no-file-parallelism",
+    "verify:package": "node scripts/verify-package.mjs",
     "watch": "tsc --watch"
   },
   "dependencies": {
@@ -51,6 +72,7 @@
   "devDependencies": {
     "@types/node": "^22.13.10",
     "@types/ws": "^8.5.0",
+    "node-gyp": "^12.1.0",
     "typescript": "^5.3.3",
     "vitest": "^3.1.1"
   },

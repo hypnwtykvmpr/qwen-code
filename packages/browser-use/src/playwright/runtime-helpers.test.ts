@@ -52,7 +52,7 @@ describe('provider tabs', () => {
       {
         providerTabId: 4,
         title: 'credentials',
-        url: 'file:///Users/x/.aws/credentials',
+        url: 'file:///fixtures/.aws/credentials',
         lastOpened: '2026-09-08T00:00:00.000Z',
       },
       {

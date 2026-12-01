@@ -28,9 +28,7 @@ retry.
 Python:
 
 ```bash
-python3.12 -m venv .venv
-.venv/bin/pip install -r requirements.txt
-.venv/bin/python native_driver.py
+uv run --no-project --python 3.12 --with-requirements requirements.txt native_driver.py
 ```
 
 TypeScript:
@@ -49,10 +47,10 @@ example starts.
 Python:
 
 ```bash
-.venv/bin/python claude_agent.py --route native \
+uv run --no-project --python 3.12 --with-requirements requirements.txt claude_agent.py --route native \
   "Enter a short value in the fixture and submit it"
 
-.venv/bin/python claude_agent.py --route mcp \
+uv run --no-project --python 3.12 --with-requirements requirements.txt claude_agent.py --route mcp \
   "Open Calculator, compute 19 * 23, and report the result"
 ```
 
@@ -75,7 +73,7 @@ surface. Set `CLAUDE_MODEL` optionally.
 Python:
 
 ```bash
-.venv/bin/python codex_agent.py \
+uv run --no-project --python 3.12 --with-requirements requirements.txt codex_agent.py \
   "Inspect the active app and summarize what is visible without changing it"
 ```
 

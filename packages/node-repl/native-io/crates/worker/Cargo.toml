@@ -1,0 +1,35 @@
+[package]
+name = "node-repl-ownership-worker"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+name = "ownership_worker"
+path = "src/lib.rs"
+
+[[bin]]
+name = "node-repl-io-worker"
+path = "src/main.rs"
+
+[features]
+# Qualification-only tests that need a delegated cgroup v2 host and
+# kernel 5.14. Off by default so an ordinary run never skips them silently.
+delegated-cgroup-tests = ["ownership-core/delegated-cgroup-tests"]
+# Qualification-only console refusal seam, forwarded to ownership-core. The
+# product build passes no feature, so the worker carries no fault code.
+terminal-fault-injection = ["ownership-core/terminal-fault-injection"]
+# Test-only process seams (BYT-10.1 allocator start, BYT-11.1 stdin seed,
+# PRC-07.1 clock offset). Enabled only by the staged test-seams fixture.
+test-seams = ["ownership-core/test-seams"]
+
+[dependencies]
+ownership-core = { package = "node-repl-ownership-core", path = "../ownership-core" }
+serde.workspace = true
+serde_json.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys.workspace = true
+
+[target.'cfg(unix)'.dev-dependencies]
+libc = "=0.2.191"

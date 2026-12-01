@@ -1,0 +1,17 @@
+[workspace]
+
+[package]
+name = "node-repl-ownership-worker-fixture"
+version = "0.26.0"
+edition = "2021"
+license = "Apache-2.0"
+
+[[bin]]
+name = "node-repl-io-worker-fixture"
+path = "src/main.rs"
+
+[dependencies]
+# The test-only creation-boundary fault seam is compiled into this fixture only;
+# it stays inert unless NODE_REPL_JOB_FAULT is set for the launching process.
+ownership-core = { package = "node-repl-ownership-core", path = "../ownership-core", features = ["job-fault-injection"] }
+ownership-worker = { package = "node-repl-ownership-worker", path = "../worker" }

@@ -297,10 +297,22 @@ export function createModuleLoader(options) {
     );
   }
 
+  const DENIED_PACKAGES = ['@qwen-code/cua-sdk', '@qwen-code/cua-sdk/'];
+
+  function isDeniedPackage(specifier) {
+    return DENIED_PACKAGES.some(
+      (prefix) => specifier === prefix || specifier.startsWith(prefix),
+    );
+  }
+
   function resolveSpecifier(specifier, referencingRecord) {
     if (specifier === '@prev') {
       throw new Error('@prev is available only to the generated REPL cell');
     }
+    if (isDeniedPackage(specifier))
+      throw new Error(
+        'Importing the Computer Use SDK is not allowed in node_repl; use the cua global so the desktop lease applies.',
+      );
     if (BUILTINS.has(specifier)) {
       if (isDeniedBuiltin(specifier)) {
         throw new Error(

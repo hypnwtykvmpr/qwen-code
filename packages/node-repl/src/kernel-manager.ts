@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
+import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -23,10 +23,21 @@ import {
   type NodeReplModuleRoot,
 } from './protocol.js';
 import type { NodeReplSecurityPolicy } from './security-policy.js';
+import {
+  encodedBytes,
+  validateManagedIoRequest,
+  type ManagedIoHostContext,
+  type ManagedIoResult,
+} from './io/kernel-io-contract.js';
+import { desktopLeaseCoordinator } from './io/desktop-lease.js';
+import { processTreeService } from './io/process-tree.js';
+import type { ErrorCode, ResourceUsage, ToolResult } from './io/types.js';
 
 const debugLogger = createDebugLogger('NODE_REPL');
 const IS_WINDOWS = os.platform() === 'win32';
-const WINDOWS_TASKKILL = `${process.env['SystemRoot'] || 'C:\\Windows'}\\System32\\taskkill.exe`;
+const WINDOWS_TASKKILL = process.env['SystemRoot']
+  ? path.join(process.env['SystemRoot'], 'System32', 'taskkill.exe')
+  : 'taskkill.exe';
 
 const READY_TIMEOUT_MS = 15_000;
 const ADD_ROOT_TIMEOUT_MS = 10_000;
@@ -59,6 +70,15 @@ export interface NodeReplImageEvent {
 
 export type NodeReplOutputEvent = NodeReplTextEvent | NodeReplImageEvent;
 
+/** Mirrors Node's routing: console.warn and console.error write to stderr. */
+function isStderrOutput(
+  kind: NodeReplTextEvent['kind'],
+  level: string | undefined,
+): boolean {
+  if (kind === 'stderr') return true;
+  return kind === 'console' && (level === 'warn' || level === 'error');
+}
+
 export type NodeReplExecStatus =
   | 'ok'
   | 'error'
@@ -85,23 +105,90 @@ export interface NodeReplExecOutcome {
     droppedStaleFrames: number;
     kernelReplaced: boolean;
     rawTextBytes: number;
+    /** The stderr part of `rawTextBytes`; the rest is stdout. */
+    stderrBytes: number;
     imageCount: number;
   };
+}
+
+/** Pure dispatcher decision used by the manager's ioRequest path. */
+export function decideManagedIoDispatch(
+  suffix: string,
+  inFlight: number,
+  pendingMax: number,
+  lastSequence: number,
+):
+  | { readonly accept: true; readonly sequence: number }
+  | {
+      readonly accept: false;
+      readonly code: 'CAPACITY_EXCEEDED' | 'PROTOCOL_VIOLATION';
+      readonly message: string;
+      readonly sequence: number;
+    } {
+  if (!/^[1-9][0-9]*$/.test(suffix)) {
+    return {
+      accept: false,
+      code: 'PROTOCOL_VIOLATION',
+      message: 'noncanonical callId sequence',
+      sequence: lastSequence,
+    };
+  }
+  const sequence = Number(suffix);
+  if (!Number.isSafeInteger(sequence) || sequence <= lastSequence) {
+    return {
+      accept: false,
+      code: 'PROTOCOL_VIOLATION',
+      message: 'duplicate or replayed callId',
+      sequence: lastSequence,
+    };
+  }
+  if (inFlight >= pendingMax) {
+    return {
+      accept: false,
+      code: 'CAPACITY_EXCEEDED',
+      message: 'too many pending managed-I/O calls',
+      sequence,
+    };
+  }
+  return { accept: true, sequence };
+}
+
+/** Whole ioResult frame bound check used by the dispatcher. */
+export function managedIoReplyFits(
+  execId: string,
+  callId: string,
+  result: ToolResult<unknown>,
+  limit: number,
+): boolean {
+  return encodedBytes({ type: 'ioResult', execId, callId, result }) <= limit;
 }
 
 export interface NodeReplExecRequest {
   code: string;
   timeoutMs: number;
   signal?: AbortSignal;
+  /** Trusted host managed-I/O context for this cell. Omitted keeps the legacy kernel. */
+  managedIo?: ManagedIoHostContext;
 }
 
 export interface KernelManagerOptions {
   preloadCua?: boolean;
+  /** The owning session identity for desktop lease calls; absent for the legacy server. */
+  desktopOwner?: () => { sessionId: string; generation: number };
+  /** An explicit session snapshot; omitted preserves legacy host inheritance. */
+  envBaseline?: NodeJS.ProcessEnv;
   cwd: string;
   homeDir: string;
   tmpRootDir: string;
   policy: NodeReplSecurityPolicy;
   readableRoots: string[];
+}
+
+/** Retired kernel ownership only; this is not a native containment guarantee. */
+export interface KernelCleanupState {
+  complete: boolean;
+  certainty: 'proved' | 'uncertain';
+  pendingProcessIds: number[];
 }
 
 interface InflightExec {
@@ -110,6 +197,7 @@ interface InflightExec {
   pid: number;
   events: NodeReplOutputEvent[];
   rawTextBytes: number;
+  stderrBytes: number;
   textEventCount: number;
   rawTextTruncated: boolean;
   imagesDropped: number;
@@ -117,6 +205,9 @@ interface InflightExec {
   imageChars: number;
   droppedStaleFrames: number;
   allowedBindingKinds: Map<string, NodeReplBindingKind>;
+  managedIo: ManagedIoHostContext | null;
+  ioControllers: Set<AbortController>;
+  ioLastSeq: number;
   settled: boolean;
   settle: (
     result:
@@ -132,6 +223,32 @@ interface KernelHandle {
   toKernel: NodeJS.WritableStream;
   stdoutDecoder: StringDecoder;
   stderrDecoder: StringDecoder;
+  /** Last valid usage observation for this exact handle; null until observed. */
+  usage: ResourceUsage | null;
+  /** The session identity this kernel was started for; fixed for its life. */
+  desktopCaller: { sessionId: string; generation: number } | null;
+}
+
+/** Validate a kernel usage observation; an invalid value is ignored, never lifecycle-fatal. */
+export function normalizeUsageObservation(
+  value: unknown,
+): ResourceUsage | null {
+  if (typeof value !== 'object' || value === null) return null;
+  const record = value as {
+    rssBytes?: unknown;
+    cpuMs?: unknown;
+    openHandles?: unknown;
+  };
+  if (!Number.isSafeInteger(record.rssBytes) || (record.rssBytes as number) < 0)
+    return null;
+  if (!Number.isSafeInteger(record.cpuMs) || (record.cpuMs as number) < 0)
+    return null;
+  if (record.openHandles !== null) return null;
+  return {
+    rssBytes: record.rssBytes as number,
+    cpuMs: record.cpuMs as number,
+    openHandles: null,
+  };
 }
 
 interface PendingReady {
@@ -163,9 +280,35 @@ function safeErrorMessage(error: unknown): string {
   }
 }
 
-function createKernelEnv(): NodeJS.ProcessEnv {
-  return normalizePathEnvForWindows({ ...process.env });
+function createKernelEnv(baseline = process.env): NodeJS.ProcessEnv {
+  return normalizePathEnvForWindows({ ...baseline });
 }
+
+/** Host-side desktop bridge frame; the kernel owns the active lease reference. */
+interface DesktopCallFrame {
+  type: 'desktopCall';
+  callId?: unknown;
+  method?: unknown;
+  payload?: unknown;
+}
+
+interface ProcessTreeCallFrame {
+  type: 'processTreeCall';
+  callId?: unknown;
+  payload?: unknown;
+}
+
+const DESKTOP_METHODS = new Set([
+  'acquire',
+  'renew',
+  'status',
+  'release',
+  'handoff',
+  'pause',
+  'admitAction',
+  'settleAction',
+  'abandon',
+]);
 
 export class NodeReplKernelManager {
   private kernel: KernelHandle | null = null;
@@ -178,13 +321,20 @@ export class NodeReplKernelManager {
   private disposed = false;
   private disposal: Promise<void> | undefined;
   private sessionTmpDir: string | null = null;
+  private readonly envBaseline: NodeJS.ProcessEnv | undefined;
+  private readonly retiring = new Set<KernelHandle>();
+  private readonly terminations = new Map<KernelHandle, Promise<void>>();
   private pendingReady: PendingReady | null = null;
+  private pendingUsageResets = 0;
   private readonly pendingAddRoot = new Map<
     string,
     { resolve: () => void; reject: (error: Error) => void }
   >();
 
   constructor(private readonly options: KernelManagerOptions) {
+    this.envBaseline = options.envBaseline
+      ? { ...options.envBaseline }
+      : undefined;
     this.moduleRoots = [];
     this.readableRoots = [
       ...new Set(
@@ -203,6 +353,13 @@ export class NodeReplKernelManager {
     return this.kernel?.pid ?? null;
   }
 
+  /** Fresh copy of the last valid usage for the current handle; null from the moment reset/close is requested. */
+  currentUsage(): ResourceUsage | null {
+    if (this.disposed || this.pendingUsageResets > 0) return null;
+    const usage = this.kernel?.usage ?? null;
+    return usage === null ? null : { ...usage };
+  }
+
   getModuleRoots(): string[] {
     return this.moduleRoots.map((root) => root.canonicalPath);
   }
@@ -219,6 +376,32 @@ export class NodeReplKernelManager {
     return this.disposed;
   }
 
+  getCleanupState(): KernelCleanupState {
+    const pendingProcessIds = [...this.retiring].map((handle) => handle.pid);
+    const complete =
+      pendingProcessIds.length === 0 &&
+      !(this.disposed && this.sessionTmpDir !== null);
+    return {
+      complete,
+      certainty: complete ? 'proved' : 'uncertain',
+      pendingProcessIds,
+    };
+  }
+
+  /** Reconcile observed exits and retry retained temp cleanup; never signal a PID. */
+  reconcileCleanup(): KernelCleanupState {
+    for (const handle of this.retiring) {
+      if (
+        !this.terminations.has(handle) &&
+        (handle.child.exitCode !== null || handle.child.signalCode !== null)
+      ) {
+        this.finishRetirement(handle);
+      }
+    }
+    if (this.disposed && this.retiring.size === 0) this.cleanupTmpDir();
+    return this.getCleanupState();
+  }
+
   async exec(request: NodeReplExecRequest): Promise<NodeReplExecOutcome> {
     this.assertNotDisposed();
     const run = this.operationChain.then(() => this.execInner(request));
@@ -228,9 +411,12 @@ export class NodeReplKernelManager {
 
   async reset(): Promise<void> {
     this.assertNotDisposed();
+    this.pendingUsageResets += 1;
     const run = this.operationChain.then(() => this.resetInner());
     this.operationChain = run.catch(() => undefined);
-    return run;
+    return run.finally(() => {
+      this.pendingUsageResets -= 1;
+    });
   }
 
   async addModuleRoot(
@@ -285,7 +471,7 @@ export class NodeReplKernelManager {
     this.disposal = (
       handle ? this.terminateHandle(handle) : Promise.resolve()
     ).finally(() => {
-      this.cleanupTmpDir();
+      if (this.retiring.size === 0) this.cleanupTmpDir();
       debugLogger.debug('[node-repl] disposed');
     });
     return this.disposal;
@@ -350,6 +536,7 @@ export class NodeReplKernelManager {
       pid: handle.pid,
       events: [],
       rawTextBytes: 0,
+      stderrBytes: 0,
       textEventCount: 0,
       rawTextTruncated: false,
       imagesDropped: 0,
@@ -362,6 +549,9 @@ export class NodeReplKernelManager {
           bindingKind,
         ]),
       ),
+      managedIo: request.managedIo ?? null,
+      ioControllers: new Set<AbortController>(),
+      ioLastSeq: 0,
       settled: false,
       settle: () => undefined,
     };
@@ -380,6 +570,13 @@ export class NodeReplKernelManager {
           ),
         bindingExports: prepared.bindingExports,
         snapshotExportName: prepared.snapshotExportName,
+        io: request.managedIo
+          ? {
+              enabled: true,
+              retryTimestamp: request.managedIo.retryTimestamp,
+              limits: request.managedIo.limits,
+            }
+          : undefined,
       });
     } catch (error) {
       return this.hostOutcome(
@@ -405,6 +602,7 @@ export class NodeReplKernelManager {
     let requestedStopStatus: 'timeout' | 'cancelled' | null = null;
     let cancelTimeout: NodeJS.Timeout | undefined;
     const stop = (status: 'timeout' | 'cancelled', message: string) => {
+      this.abortManagedIo(this.inflight);
       if (stopStarted || inflight.settled) return;
       stopStarted = true;
       requestedStopStatus = status;
@@ -418,7 +616,7 @@ export class NodeReplKernelManager {
             inflight.settle({
               hostStatus: status,
               message:
-                `${message} The kernel did not stop within ${CANCEL_GRACE_MS}ms after cancellation and was terminated; all bindings were lost. ` +
+                `${message} The kernel did not stop within ${CANCEL_GRACE_MS}ms after cancellation; its generation was revoked and ${this.retiring.has(handle) ? 'process cleanup remains pending' : 'process exit was observed'}. All bindings were lost. ` +
                 'External actions may have completed; verify external state before retrying.',
             });
           });
@@ -559,6 +757,11 @@ export class NodeReplKernelManager {
   private async ensureKernel(): Promise<void> {
     this.assertNotDisposed();
     if (this.kernel) return;
+    if (this.retiring.size !== 0) {
+      throw new Error(
+        'Previous kernel cleanup is still pending; no replacement was started.',
+      );
+    }
     if (this.generation === 0) this.generation = 1;
     if (!this.sessionTmpDir) {
       fs.mkdirSync(this.options.tmpRootDir, { recursive: true });
@@ -584,7 +787,8 @@ export class NodeReplKernelManager {
         cwd: this.options.cwd,
         detached: !IS_WINDOWS,
         stdio: ['ignore', 'pipe', 'pipe', 'pipe', 'pipe'],
-        env: createKernelEnv(),
+        env: createKernelEnv(this.envBaseline),
+        windowsHide: true,
       },
     );
     const ignoreEarlySpawnError = () => undefined;
@@ -601,6 +805,8 @@ export class NodeReplKernelManager {
       toKernel: child.stdio[4] as NodeJS.WritableStream,
       stdoutDecoder: new StringDecoder('utf8'),
       stderrDecoder: new StringDecoder('utf8'),
+      usage: null,
+      desktopCaller: this.desktopCaller(),
     };
     this.kernel = handle;
 
@@ -641,6 +847,7 @@ export class NodeReplKernelManager {
         encodeFrame({
           type: 'init',
           preloadCua: this.options.preloadCua ?? false,
+          desktopLease: this.options.desktopOwner !== undefined,
           generation: handle.generation,
           cwd: this.options.cwd,
           homeDir: this.options.homeDir,
@@ -676,7 +883,10 @@ export class NodeReplKernelManager {
 
   private handleFrame(handle: KernelHandle, frame: unknown): void {
     if (this.kernel !== handle) return;
-    const message = frame as Partial<KernelToHostMessage>;
+    const message = frame as
+      | Partial<KernelToHostMessage>
+      | DesktopCallFrame
+      | ProcessTreeCallFrame;
     switch (message.type) {
       case 'ready':
         if (
@@ -733,8 +943,173 @@ export class NodeReplKernelManager {
         );
         return;
       case 'execResult':
+        this.abortManagedIo(this.inflight);
         this.handleExecResult(handle, message as ExecResultMessage);
         return;
+      case 'processTreeCall': {
+        const callId =
+          typeof message.callId === 'string' ? message.callId : null;
+        if (callId === null || !/^[A-Za-z0-9._:-]{1,64}$/.test(callId)) {
+          this.handleProtocolError(
+            handle,
+            new Error('invalid process tree callId'),
+          );
+          return;
+        }
+        let payload: unknown = {};
+        if (typeof message.payload === 'string') {
+          try {
+            payload = JSON.parse(message.payload);
+          } catch {
+            this.sendProcessTreeResult(handle, callId, {
+              ok: false,
+              error: {
+                code: 'ARGUMENT_INVALID',
+                phase: 'admission',
+                message: 'Process tree arguments are not JSON.',
+                retryable: false,
+              },
+            });
+            return;
+          }
+        }
+        this.dispatchProcessTreeCall(handle, callId, payload);
+        return;
+      }
+
+      case 'desktopCall': {
+        const callId =
+          typeof message.callId === 'string' ? message.callId : null;
+        if (callId === null || !/^[A-Za-z0-9._:-]{1,64}$/.test(callId)) {
+          this.handleProtocolError(handle, new Error('invalid desktop callId'));
+          return;
+        }
+        const method =
+          typeof message.method === 'string' ? message.method : null;
+        if (method === null || !DESKTOP_METHODS.has(method)) {
+          this.sendDesktopResult(handle, callId, {
+            ok: false,
+            error: {
+              code: 'ARGUMENT_INVALID',
+              phase: 'admission',
+              message: 'Unknown desktop bridge method.',
+              retryable: false,
+            },
+          });
+          return;
+        }
+        let payload: unknown = {};
+        if (typeof message.payload === 'string') {
+          try {
+            payload = JSON.parse(message.payload);
+          } catch {
+            this.sendDesktopResult(handle, callId, {
+              ok: false,
+              error: {
+                code: 'ARGUMENT_INVALID',
+                phase: 'admission',
+                message: 'Desktop bridge payload is not JSON.',
+                retryable: false,
+              },
+            });
+            return;
+          }
+        }
+        this.dispatchDesktopCall(handle, callId, method, payload);
+        return;
+      }
+      case 'ioRequest': {
+        const inflight = this.inflight;
+        if (
+          !inflight ||
+          inflight.settled ||
+          message.execId !== inflight.execId ||
+          inflight.managedIo === null
+        ) {
+          this.handleProtocolError(
+            handle,
+            new Error('ioRequest outside the owned managed-I/O cell'),
+          );
+          return;
+        }
+        const validated = validateManagedIoRequest(
+          message,
+          inflight.managedIo.limits,
+        );
+        if (!validated.ok) {
+          this.handleProtocolError(handle, new Error(validated.message));
+          return;
+        }
+        // Bounded in-flight call identity: a strictly increasing sequence per
+        // exec rejects duplicates and reuse without retaining history.
+        const prefix = `${inflight.execId}:`;
+        if (!validated.request.callId.startsWith(prefix)) {
+          this.handleProtocolError(
+            handle,
+            new Error('callId is not bound to this exec'),
+          );
+          return;
+        }
+        const suffix = validated.request.callId.slice(prefix.length);
+        if (!/^[1-9][0-9]*$/.test(suffix)) {
+          this.handleProtocolError(
+            handle,
+            new Error('noncanonical callId sequence'),
+          );
+          return;
+        }
+        const decision = decideManagedIoDispatch(
+          suffix,
+          inflight.ioControllers.size,
+          inflight.managedIo.limits.pendingMax,
+          inflight.ioLastSeq,
+        );
+        if (!decision.accept) {
+          if (decision.code === 'CAPACITY_EXCEEDED') {
+            // Advance the sequence first so the refused callId cannot be reused.
+            inflight.ioLastSeq = decision.sequence;
+            this.sendManagedIoResult(
+              handle,
+              inflight.execId,
+              validated.request.callId,
+              this.managedIoFailure(
+                Object.assign(new Error(decision.message), {
+                  code: 'CAPACITY_EXCEEDED',
+                }),
+              ),
+            );
+            return;
+          }
+          this.handleProtocolError(handle, new Error(decision.message));
+          return;
+        }
+        inflight.ioLastSeq = decision.sequence;
+        const controller = new AbortController();
+        inflight.ioControllers.add(controller);
+        const callId = validated.request.callId;
+        const dispatch = inflight.managedIo.dispatch;
+        void dispatch(
+          validated.request.method,
+          validated.request.payload,
+          controller.signal,
+        )
+          .then((result: ToolResult<unknown>) => {
+            inflight.ioControllers.delete(controller);
+            if (inflight.settled || handle !== this.kernel) return;
+            this.sendManagedIoResult(handle, inflight.execId, callId, result);
+          })
+          .catch((error: unknown) => {
+            inflight.ioControllers.delete(controller);
+            if (inflight.settled || handle !== this.kernel) return;
+            this.sendManagedIoResult(
+              handle,
+              inflight.execId,
+              callId,
+              this.managedIoFailure(error),
+            );
+          });
+        return;
+      }
       case 'addModuleRootResult': {
         if (
           typeof message.requestId !== 'string' ||
@@ -755,6 +1130,7 @@ export class NodeReplKernelManager {
         return;
       }
       case 'fatal':
+        this.settleDesktopFor(handle);
         this.handleProtocolError(
           handle,
           new Error(
@@ -767,6 +1143,410 @@ export class NodeReplKernelManager {
       default:
         this.handleProtocolError(handle, new Error('unknown kernel frame'));
     }
+  }
+
+  private dispatchDesktopCall(
+    handle: KernelHandle,
+    callId: string,
+    method: string,
+    payload: unknown,
+  ): void {
+    const coordinator = desktopLeaseCoordinator();
+    // A replacement kernel runs at its own generation and never adopts the
+    // lease of the kernel it replaced.
+    const caller = handle.desktopCaller;
+    if (coordinator === null || caller === null) {
+      this.sendDesktopResult(handle, callId, {
+        ok: false,
+        error: {
+          code: 'CAPABILITY_UNAVAILABLE',
+          phase: 'admission',
+          message: 'Desktop lease coordination is unavailable.',
+          retryable: false,
+          capability: 'io.desktop.lease',
+        },
+      });
+      return;
+    }
+    const value = payload as Record<string, unknown>;
+    const done = (
+      result: { ok: true; value: unknown } | { ok: false; error: unknown },
+    ) => {
+      if (handle !== this.kernel) return;
+      this.sendDesktopResult(handle, callId, result);
+    };
+    const admitted = (leaseId: string, result: unknown) => {
+      this.noteDesktopAdmitted(handle, leaseId);
+      done({ ok: true, value: result });
+    };
+    void Promise.resolve()
+      .then(() => {
+        switch (method) {
+          case 'acquire': {
+            const requestId = value['requestId'];
+            if (typeof requestId !== 'string')
+              return this.desktopArgument(callId, handle, 'requestId');
+            const wait = this.desktopWait(handle, callId);
+            return coordinator
+              .acquire({
+                requestId,
+                caller,
+                ...(typeof value['deadlineMs'] === 'number'
+                  ? { deadlineMs: value['deadlineMs'] }
+                  : {}),
+                signal: wait.signal,
+              })
+              .then(done)
+              .finally(wait.done);
+          }
+          case 'renew':
+            return Promise.resolve(
+              coordinator.renew({
+                leaseId: String(value['leaseId'] ?? ''),
+                caller,
+                ...(typeof value['aheadMs'] === 'number'
+                  ? { aheadMs: value['aheadMs'] }
+                  : {}),
+              }),
+            ).then(done);
+          case 'status':
+            return Promise.resolve(
+              coordinator.status({
+                caller,
+                ...(typeof value['leaseId'] === 'string'
+                  ? { leaseId: value['leaseId'] }
+                  : {}),
+              }),
+            ).then(done);
+          case 'release':
+            return coordinator
+              .release({
+                leaseId: String(value['leaseId'] ?? ''),
+                caller,
+                ...(typeof value['quiesce'] === 'boolean'
+                  ? { quiesce: value['quiesce'] }
+                  : {}),
+              })
+              .then(done);
+          case 'handoff': {
+            if (typeof value['toGeneration'] !== 'number')
+              return done({
+                ok: false,
+                error: {
+                  code: 'CAPABILITY_UNAVAILABLE',
+                  phase: 'admission',
+                  message:
+                    'Bridge handoff needs the target session generation; use the desktop_handoff tool.',
+                  retryable: false,
+                  capability: 'io.desktop.lease',
+                },
+              });
+            return coordinator
+              .handoff({
+                leaseId: String(value['leaseId'] ?? ''),
+                caller,
+                toSession: String(value['toSession'] ?? ''),
+                toGeneration: value['toGeneration'],
+                requestId: String(value['requestId'] ?? ''),
+              })
+              .then(done);
+          }
+          case 'pause':
+            return coordinator
+              .pause({
+                requestId: String(value['requestId'] ?? ''),
+                caller,
+                ...(typeof value['deadlineMs'] === 'number'
+                  ? { deadlineMs: value['deadlineMs'] }
+                  : {}),
+              })
+              .then(done);
+          case 'admitAction': {
+            const leaseId = String(value['leaseId'] ?? '');
+            const outcome = coordinator.admitAction({
+              leaseId,
+              caller,
+              capability: String(value['capability'] ?? '') as never,
+              ...(typeof value['observation'] === 'number'
+                ? { observation: value['observation'] }
+                : {}),
+            });
+            if (outcome.ok) admitted(leaseId, outcome.value);
+            else done(outcome);
+            return undefined;
+          }
+          case 'settleAction': {
+            const leaseId = String(value['leaseId'] ?? '');
+            if (coordinator.settleAction({ leaseId, caller }))
+              this.noteDesktopSettled(handle, leaseId);
+            return done({ ok: true, value: null });
+          }
+          case 'abandon': {
+            // The kernel stopped waiting for this acquire: it is never granted.
+            this.desktopWaits
+              .get(handle)
+              ?.get(String(value['callId'] ?? ''))
+              ?.abort();
+            return done({ ok: true, value: null });
+          }
+          default:
+            return done({
+              ok: false,
+              error: {
+                code: 'ARGUMENT_INVALID',
+                phase: 'admission',
+                message: 'Unknown desktop bridge method.',
+                retryable: false,
+              },
+            });
+        }
+      })
+      .catch((error: unknown) => {
+        done({
+          ok: false,
+          error: {
+            code: 'INTERNAL',
+            phase: 'admission',
+            message:
+              error instanceof Error ? error.message : 'Desktop bridge failed.',
+            retryable: false,
+          },
+        });
+      });
+  }
+
+  private desktopArgument(
+    callId: string,
+    handle: KernelHandle,
+    field: string,
+  ): void {
+    this.sendDesktopResult(handle, callId, {
+      ok: false,
+      error: {
+        code: 'ARGUMENT_INVALID',
+        phase: 'admission',
+        message: `Desktop bridge requires ${field}.`,
+        retryable: false,
+      },
+    });
+  }
+
+  private dispatchProcessTreeCall(
+    handle: KernelHandle,
+    callId: string,
+    payload: unknown,
+  ): void {
+    const service = processTreeService();
+    if (service === null) {
+      this.sendProcessTreeResult(handle, callId, {
+        ok: false,
+        error: {
+          code: 'CAPABILITY_UNAVAILABLE',
+          phase: 'admission',
+          message: 'Process observation is not installed.',
+          retryable: false,
+          capability: 'io.process.tree',
+        },
+      });
+      return;
+    }
+    const outcome = service.snapshot(payload);
+    this.sendProcessTreeResult(
+      handle,
+      callId,
+      outcome.ok
+        ? { ok: true, value: outcome.result }
+        : { ok: false, error: outcome.error },
+    );
+  }
+
+  private sendProcessTreeResult(
+    handle: KernelHandle,
+    callId: string,
+    result: { ok: true; value: unknown } | { ok: false; error: unknown },
+  ): void {
+    try {
+      handle.toKernel.write(
+        encodeFrame({ type: 'processTreeResult', callId, result }),
+      );
+    } catch (error) {
+      this.handleProtocolError(
+        handle,
+        error instanceof Error ? error : new Error(String(error)),
+      );
+    }
+  }
+
+  private sendDesktopResult(
+    handle: KernelHandle,
+    callId: string,
+    result: { ok: true; value: unknown } | { ok: false; error: unknown },
+  ): void {
+    try {
+      handle.toKernel.write(
+        encodeFrame({ type: 'desktopResult', callId, result }),
+      );
+    } catch (error) {
+      this.handleProtocolError(
+        handle,
+        error instanceof Error ? error : new Error(String(error)),
+      );
+    }
+  }
+
+  private readonly desktopInFlight = new Map<
+    KernelHandle,
+    Map<string, number>
+  >();
+
+  /** Bridge acquire waits per kernel; a retired kernel is never granted a lease. */
+  private readonly desktopWaits = new Map<
+    KernelHandle,
+    Map<string, AbortController>
+  >();
+
+  /** One abortable wait per bridge acquire, keyed by the kernel's callId. */
+  private desktopWait(
+    handle: KernelHandle,
+    callId: string,
+  ): { signal: AbortSignal; done: () => void } {
+    const controller = new AbortController();
+    if (this.kernel !== handle) {
+      controller.abort();
+      return { signal: controller.signal, done: () => undefined };
+    }
+    const waits =
+      this.desktopWaits.get(handle) ?? new Map<string, AbortController>();
+    waits.set(callId, controller);
+    this.desktopWaits.set(handle, waits);
+    return {
+      signal: controller.signal,
+      done: () => {
+        if (waits.get(callId) === controller) waits.delete(callId);
+        if (waits.size === 0 && this.desktopWaits.get(handle) === waits)
+          this.desktopWaits.delete(handle);
+      },
+    };
+  }
+
+  private abortDesktopWaits(handle: KernelHandle): void {
+    for (const controller of this.desktopWaits.get(handle)?.values() ?? [])
+      controller.abort();
+    this.desktopWaits.delete(handle);
+  }
+
+  private desktopCaller(): { sessionId: string; generation: number } | null {
+    try {
+      const caller = this.options.desktopOwner?.();
+      if (
+        caller === undefined ||
+        typeof caller.sessionId !== 'string' ||
+        caller.sessionId.length === 0 ||
+        !Number.isSafeInteger(caller.generation)
+      )
+        return null;
+      return { sessionId: caller.sessionId, generation: caller.generation };
+    } catch {
+      return null;
+    }
+  }
+
+  private noteDesktopAdmitted(handle: KernelHandle, leaseId: string): void {
+    const counts =
+      this.desktopInFlight.get(handle) ?? new Map<string, number>();
+    counts.set(leaseId, (counts.get(leaseId) ?? 0) + 1);
+    this.desktopInFlight.set(handle, counts);
+  }
+
+  private noteDesktopSettled(handle: KernelHandle, leaseId: string): void {
+    const counts = this.desktopInFlight.get(handle);
+    if (counts === undefined) return;
+    const next = Math.max(0, (counts.get(leaseId) ?? 0) - 1);
+    if (next === 0) counts.delete(leaseId);
+    else counts.set(leaseId, next);
+    if (counts.size === 0) this.desktopInFlight.delete(handle);
+  }
+
+  /**
+   * A kernel that dies can no longer settle its admitted desktop actions, and
+   * its death is not evidence that they ended: the lease turns uncertain.
+   */
+  private settleDesktopFor(handle: KernelHandle): void {
+    this.abortDesktopWaits(handle);
+    const counts = this.desktopInFlight.get(handle);
+    if (counts === undefined) return;
+    this.desktopInFlight.delete(handle);
+    const coordinator = desktopLeaseCoordinator();
+    if (coordinator === null) return;
+    for (const [leaseId, count] of counts)
+      coordinator.abandonActions({ leaseId, count });
+  }
+
+  private abortManagedIo(inflight: InflightExec | null): void {
+    if (!inflight) return;
+    for (const controller of inflight.ioControllers) controller.abort();
+    inflight.ioControllers.clear();
+  }
+
+  private sendManagedIoResult(
+    handle: KernelHandle,
+    execId: string,
+    callId: string,
+    result: ToolResult<unknown>,
+  ): void {
+    const limit = this.inflight?.managedIo?.limits.replyMaxBytes ?? 0;
+    let bounded = result;
+    let message: ManagedIoResult = {
+      type: 'ioResult',
+      execId,
+      callId,
+      result: bounded,
+    };
+    if (limit > 0 && !managedIoReplyFits(execId, callId, bounded, limit)) {
+      bounded = this.managedIoFailure(
+        Object.assign(new Error('managed-I/O reply frame exceeds its bound'), {
+          code: 'RESPONSE_TOO_LARGE',
+        }),
+      );
+      message = { type: 'ioResult', execId, callId, result: bounded };
+      if (!managedIoReplyFits(execId, callId, bounded, limit)) {
+        // The bounded fallback itself cannot fit: fail the protocol rather than
+        // emit an oversized frame.
+        this.handleProtocolError(
+          handle,
+          new Error('managed-I/O fallback frame exceeds the reply bound'),
+        );
+        return;
+      }
+    }
+    try {
+      handle.toKernel.write(encodeFrame(message));
+    } catch (error) {
+      this.handleProtocolError(
+        handle,
+        error instanceof Error ? error : new Error(String(error)),
+      );
+    }
+  }
+
+  private managedIoFailure(error: unknown): ToolResult<never> {
+    const source = error as { code?: string; message?: string };
+    return {
+      ok: false,
+      response: {
+        serverTime: new Date().toISOString(),
+        utcOffsetMinutes: -new Date().getTimezoneOffset(),
+        visibleText: '',
+        session: null,
+      },
+      error: {
+        code: (source.code as ErrorCode) ?? 'NATIVE_ERROR',
+        phase: 'running',
+        message: source.message ?? 'managed-I/O dispatch failed',
+        retryable: false,
+        certainty: 'uncertain',
+      },
+    };
   }
 
   private handleExecResult(
@@ -822,6 +1602,10 @@ export class NodeReplKernelManager {
     }
     inflight.rawTextTruncated ||= message.rawTextTruncated ?? false;
     inflight.imagesDropped += message.imagesDropped ?? 0;
+    const usage = normalizeUsageObservation(message.usage);
+    if (usage !== null && handle === this.kernel) {
+      handle.usage = usage;
+    }
     inflight.settle(message);
   }
 
@@ -854,7 +1638,9 @@ export class NodeReplKernelManager {
       inflight.rawTextTruncated = true;
     }
     inflight.textEventCount++;
-    inflight.rawTextBytes += Buffer.byteLength(kept, 'utf8');
+    const keptBytes = Buffer.byteLength(kept, 'utf8');
+    inflight.rawTextBytes += keptBytes;
+    if (isStderrOutput(kind, level)) inflight.stderrBytes += keptBytes;
     inflight.events.push({
       type: 'text',
       kind,
@@ -973,6 +1759,11 @@ export class NodeReplKernelManager {
     code: number | null,
     signal: NodeJS.Signals | null,
   ): void {
+    // A termination helper may still address the owned process. Keep the
+    // retirement reserved until that helper also settles, even after exit.
+    if (!this.terminations.has(handle)) this.finishRetirement(handle);
+    // Reset, cancellation, timeout and crash all end here.
+    this.settleDesktopFor(handle);
     if (this.kernel !== handle) return;
     this.kernel = null;
     this.bindingKinds.clear();
@@ -999,60 +1790,62 @@ export class NodeReplKernelManager {
     await this.terminateHandle(handle);
   }
 
-  private async terminateHandle(handle: KernelHandle): Promise<void> {
-    const running =
-      handle.child.exitCode === null && handle.child.signalCode === null;
+  private terminateHandle(handle: KernelHandle): Promise<void> {
+    const existing = this.terminations.get(handle);
+    if (existing) return existing;
+    this.retiring.add(handle);
+    this.abortDesktopWaits(handle);
+    const termination = this.terminateHandleInner(handle).finally(() => {
+      this.terminations.delete(handle);
+      if (handle.child.exitCode !== null || handle.child.signalCode !== null) {
+        this.finishRetirement(handle);
+      }
+    });
+    this.terminations.set(handle, termination);
+    return termination;
+  }
+
+  private async terminateHandleInner(handle: KernelHandle): Promise<void> {
     try {
-      handle.toKernel.write(encodeFrame({ type: 'shutdown' }));
-      // The kernel's pending read on this pipe keeps its process.exit()
-      // from completing until the pipe reaches EOF; without it every
-      // shutdown waits out the grace period and ends in a signal.
-      handle.toKernel.end();
+      // Retirement sends the final command and EOF together. Keeping this
+      // writer open can leave the child's pending protocol read blocked during
+      // exit, forcing an otherwise clean shutdown through the kill timeout.
+      handle.toKernel.end(encodeFrame({ type: 'shutdown' }));
     } catch {
       // The hard stop below remains authoritative.
     }
     let exited = await this.waitForExit(handle.child, TERMINATE_GRACE_MS);
     let hardKill = false;
     if (!exited) {
-      this.signalProcessTree(handle, false);
+      await this.signalProcessTree(handle, false);
       exited = await this.waitForExit(handle.child, 500);
     }
     if (!exited) {
       hardKill = true;
-      this.signalProcessTree(handle, true);
+      await this.signalProcessTree(handle, true);
       exited = await this.waitForExit(handle.child, TERMINATE_GRACE_MS);
-    } else if (running && !IS_WINDOWS) {
-      // Processes the session started without detaching outlive a kernel
-      // that exits before the hard stop, whether on its own or on SIGTERM
-      // they ignored. They are still in its process group, which keeps its
-      // ID while any of them lives, so stop them as the hard stop would.
-      hardKill = await this.stopLeftoverProcessGroup(handle.pid);
     }
     debugLogger.debug(
       `[node-repl] process tree termination completed (generation=${handle.generation}, pid=${handle.pid}, hardKill=${hardKill}, exited=${exited})`,
     );
   }
 
-  private async stopLeftoverProcessGroup(pgid: number): Promise<boolean> {
-    const signalGroup = (signal: NodeJS.Signals | 0): boolean => {
-      try {
-        process.kill(-pgid, signal);
-        return true;
-      } catch {
-        return false;
-      }
-    };
-    if (!signalGroup('SIGTERM')) return false;
-    for (let waited = 0; waited < 500; waited += 50) {
-      await new Promise((resolve) => setTimeout(resolve, 50));
-      if (!signalGroup(0)) return false;
-    }
-    return signalGroup('SIGKILL');
+  private finishRetirement(handle: KernelHandle): void {
+    this.retiring.delete(handle);
+    if (this.disposed && this.retiring.size === 0) this.cleanupTmpDir();
   }
 
-  private signalProcessTree(handle: KernelHandle, hard: boolean): void {
+  private async signalProcessTree(
+    handle: KernelHandle,
+    hard: boolean,
+  ): Promise<void> {
+    // Never signal a remembered PID after its owned child has exited.
+    if (handle.child.exitCode !== null || handle.child.signalCode !== null)
+      return;
     if (IS_WINDOWS) {
       const fallback = () => {
+        if (handle.child.exitCode !== null || handle.child.signalCode !== null)
+          return;
         try {
           handle.child.kill(hard ? 'SIGKILL' : 'SIGTERM');
         } catch {
@@ -1060,34 +1853,27 @@ export class NodeReplKernelManager {
         }
       };
       const args = ['/pid', String(handle.pid), '/T', ...(hard ? ['/F'] : [])];
-      if (hard) {
+      await new Promise<void>((resolve) => {
         try {
-          const result = spawnSync(WINDOWS_TASKKILL, args, {
-            stdio: 'ignore',
-            env: createKernelEnv(),
-            windowsHide: true,
-            timeout: TERMINATE_GRACE_MS * 4,
-          });
-          if (result.error || result.status !== 0) fallback();
+          execFile(
+            WINDOWS_TASKKILL,
+            args,
+            {
+              env: createKernelEnv(),
+              windowsHide: true,
+              timeout: TERMINATE_GRACE_MS,
+              maxBuffer: 64 * 1024,
+            },
+            (error) => {
+              if (error) fallback();
+              resolve();
+            },
+          );
         } catch {
           fallback();
+          resolve();
         }
-        return;
-      }
-      try {
-        const killer = spawn(WINDOWS_TASKKILL, args, {
-          stdio: 'ignore',
-          env: createKernelEnv(),
-          windowsHide: true,
-        });
-        killer.once('error', fallback);
-        killer.once('exit', (code) => {
-          if (code !== 0) fallback();
-        });
-        killer.unref();
-      } catch {
-        fallback();
-      }
+      });
       return;
     }
     try {
@@ -1138,12 +1924,12 @@ export class NodeReplKernelManager {
     if (!this.sessionTmpDir) return;
     try {
       fs.rmSync(this.sessionTmpDir, { recursive: true, force: true });
+      this.sessionTmpDir = null;
     } catch (error) {
       debugLogger.warn(
         `[node-repl] failed to remove temp directory: ${safeErrorMessage(error)}`,
       );
     }
-    this.sessionTmpDir = null;
   }
 
   private hostOutcome(
@@ -1182,11 +1968,12 @@ export class NodeReplKernelManager {
         droppedStaleFrames: inflight?.droppedStaleFrames ?? 0,
         kernelReplaced,
         rawTextBytes: inflight?.rawTextBytes ?? 0,
+        stderrBytes: inflight?.stderrBytes ?? 0,
         imageCount: inflight?.imageCount ?? 0,
       },
     };
     debugLogger.debug(
-      `[node-repl] execution completed (status=${status}, generation=${outcome.stats.generation}, pid=${outcome.stats.pid ?? 'none'}, durationMs=${outcome.stats.durationMs}, rawTextBytes=${outcome.stats.rawTextBytes}, images=${outcome.stats.imageCount}, rawTextTruncated=${outcome.rawTextTruncated}, imagesDropped=${outcome.imagesDropped}, kernelReplaced=${kernelReplaced})`,
+      `[node-repl] execution completed (status=${status}, generation=${outcome.stats.generation}, pid=${outcome.stats.pid ?? 'none'}, durationMs=${outcome.stats.durationMs}, rawTextBytes=${outcome.stats.rawTextBytes}, stderrBytes=${outcome.stats.stderrBytes}, images=${outcome.stats.imageCount}, rawTextTruncated=${outcome.rawTextTruncated}, imagesDropped=${outcome.imagesDropped}, kernelReplaced=${kernelReplaced})`,
     );
     return outcome;
   }

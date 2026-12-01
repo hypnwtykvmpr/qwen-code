@@ -540,8 +540,8 @@ mod tests {
     #[test]
     fn file_urls_decode_to_paths() {
         assert_eq!(
-            file_url_to_path("file:///Users/lume/xfb/te/a%20main.txt"),
-            Some("/Users/lume/xfb/te/a main.txt".into())
+            file_url_to_path("file:///fixtures/xfb/te/a%20main.txt"),
+            Some("/fixtures/xfb/te/a main.txt".into())
         );
         assert_eq!(file_url_to_path("https://example.com/a"), None);
     }

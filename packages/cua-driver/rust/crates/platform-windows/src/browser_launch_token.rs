@@ -481,7 +481,7 @@ mod tests {
         let program = r"C:\Program Files\Google\Chrome\Application\chrome.exe";
         let args = [
             "--remote-debugging-port=0",
-            r"--user-data-dir=C:\Users\Jane Doe\AppData\Local\CuaDriver\BrowserProfiles\isolated-1",
+            r"--user-data-dir=C:\Fixture Profiles\CuaDriver\BrowserProfiles\isolated-1",
             "",
             r"trailing\",
             r"spaced trailing\\",

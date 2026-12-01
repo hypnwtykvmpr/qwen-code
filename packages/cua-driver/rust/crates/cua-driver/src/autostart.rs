@@ -586,8 +586,8 @@ mod tests {
     #[test]
     fn windows_task_path_strips_short_extended_drive_prefix() {
         assert_eq!(
-            windows_task_path(r"\\?\C:\Users\Example\cua-driver.exe".to_owned()),
-            r"C:\Users\Example\cua-driver.exe"
+            windows_task_path(r"\\?\C:\Fixtures\cua-driver.exe".to_owned()),
+            r"C:\Fixtures\cua-driver.exe"
         );
     }
 

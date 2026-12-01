@@ -4,14 +4,6 @@ Tests in this directory exercise the public driver interface. Headless protocol
 tests run by default; harness E2E tests are marked `#[ignore]` because they
 need staged harness apps and an interactive desktop.
 
-Start with the contributor overview in
-`../../../../docs/test-harnesses-guide.md`, then use the matrix below as the
-coverage map.
-
-The cross-OS ownership map is maintained in
-`../../../../docs/test-matrix.md`. Update that matrix when adding a harness,
-action, addressing mode, delivery mode, or OS-specific window-system case.
-
 ## Naming
 
 | Prefix | Runs by default | Purpose |

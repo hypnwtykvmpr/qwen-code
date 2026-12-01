@@ -8,14 +8,18 @@ import fs from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
+import { once } from 'node:events';
 import { pathToFileURL } from 'node:url';
+import { inspect } from 'node:util';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   NodeReplKernelManager,
+  normalizeUsageObservation,
   type KernelManagerOptions,
   type NodeReplExecOutcome,
   type NodeReplTextEvent,
 } from './kernel-manager.js';
+import type { ResourceUsage } from './io/types.js';
 import { NodeReplSecurityPolicy } from './security-policy.js';
 
 const EXEC_TIMEOUT = 15_000;
@@ -76,57 +80,78 @@ async function run(code: string, timeoutMs = EXEC_TIMEOUT) {
   return manager.exec({ code, timeoutMs });
 }
 
-// Starts a process from session code. It holds a connection to this test,
-// so its exit is seen even if nothing reaps it.
-async function startSessionProcess(script = '') {
-  const server = net.createServer();
-  const connection = new Promise<net.Socket>((resolve) =>
-    server.once('connection', resolve),
+function createDirectoryLink(target: string, linkPath: string): void {
+  fs.symlinkSync(
+    target,
+    linkPath,
+    process.platform === 'win32' ? 'junction' : 'dir',
   );
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-  const { port } = server.address() as net.AddressInfo;
-  let pid = 0;
-  let exited = false;
-  const stop = () => {
-    if (pid > 0 && !exited) {
-      try {
-        process.kill(pid, 'SIGKILL');
-      } catch {
-        // Already gone.
-      }
-    }
-    server.close();
+}
+
+interface UsageCarrier {
+  generation: number;
+  usage: ResourceUsage | null;
+}
+
+interface ExecResultHarness {
+  kernel: UsageCarrier | null;
+  inflight: {
+    execId: string;
+    generation: number;
+    allowedBindingKinds: Map<string, string>;
+    rawTextTruncated: boolean;
+    imagesDropped: number;
+    settle: (message: unknown) => void;
+  } | null;
+  handleExecResult(
+    handle: UsageCarrier,
+    message: Record<string, unknown>,
+  ): void;
+  handleProtocolError(handle: UsageCarrier, error: unknown): void;
+}
+
+function deliverUsage(options: {
+  carrier: UsageCarrier;
+  current: boolean;
+  usage?: unknown;
+}): {
+  settle: ReturnType<typeof vi.fn>;
+  protocolError: ReturnType<typeof vi.fn>;
+} {
+  const internals = manager as unknown as ExecResultHarness;
+  const previous = {
+    kernel: internals.kernel,
+    inflight: internals.inflight,
+    handleProtocolError: internals.handleProtocolError,
   };
+  const settle = vi.fn();
+  const protocolError = vi.fn();
+  internals.kernel = options.current
+    ? options.carrier
+    : { generation: options.carrier.generation + 1, usage: null };
+  internals.inflight = {
+    execId: 'fixture-exec',
+    generation: options.carrier.generation,
+    allowedBindingKinds: new Map(),
+    rawTextTruncated: false,
+    imagesDropped: 0,
+    settle,
+  };
+  internals.handleProtocolError = protocolError;
   try {
-    const started = await run(
-      `const { spawn } = await import('node:child_process');
-      const child = spawn(${JSON.stringify(process.execPath)}, ['-e', ${JSON.stringify(
-        `require('node:net').connect(${port}, '127.0.0.1'); ${script} setInterval(() => {}, 1000);`,
-      )}], { stdio: 'ignore' });
-      nodeRepl.write(String(child.pid));`,
-    );
-    expect(started.status).toBe('ok');
-    pid = Number(texts(started)[0]);
-    const socket = await connection;
-    socket.on('error', () => undefined);
-    const closed = new Promise<boolean>((resolve) =>
-      socket.once('close', () => {
-        exited = true;
-        resolve(true);
-      }),
-    );
-    const exitedWithin = (timeoutMs: number) =>
-      Promise.race([
-        closed,
-        new Promise<boolean>((resolve) =>
-          setTimeout(resolve, timeoutMs, false),
-        ),
-      ]);
-    return { exitedWithin, stop };
-  } catch (error) {
-    stop();
-    throw error;
+    internals.handleExecResult(options.carrier, {
+      type: 'execResult',
+      execId: 'fixture-exec',
+      status: 'ok',
+      bindingNames: [],
+      ...(options.usage === undefined ? {} : { usage: options.usage }),
+    });
+  } finally {
+    internals.kernel = previous.kernel;
+    internals.inflight = previous.inflight;
+    internals.handleProtocolError = previous.handleProtocolError;
   }
+  return { settle, protocolError };
 }
 
 beforeEach(() => {
@@ -795,11 +820,21 @@ describe('NodeReplKernelManager', () => {
   it(
     'serializes complex and hostile values without breaking the protocol',
     async () => {
+      // Proxy decoration is Node-version-dependent; compare with the runtime's
+      // native inspector on inert proxies, independently of the REPL formatter.
+      const inspectOptions = {
+        colors: false,
+        compact: true,
+        breakLength: Infinity,
+        customInspect: false,
+        getters: false,
+      };
       const result = await run(
         [
+          'let proxyTraps = 0;',
           'const cyclic = {}; cyclic.self = cyclic;',
-          'const hostileFunction = new Proxy(function () {}, { get() { throw new Error("name trap"); } });',
-          'const opaque = new Proxy({}, { get() { throw new Error("opaque"); }, getPrototypeOf() { throw new Error("opaque"); }, ownKeys() { throw new Error("opaque"); } });',
+          'const hostileFunction = new Proxy(function () {}, { get() { proxyTraps++; throw new Error("name trap"); } });',
+          'const opaque = new Proxy({}, { get() { proxyTraps++; throw new Error("opaque"); }, getPrototypeOf() { proxyTraps++; throw new Error("opaque"); }, ownKeys() { proxyTraps++; throw new Error("opaque"); } });',
           'nodeRepl.write(1n);',
           'nodeRepl.write(cyclic);',
           'nodeRepl.write(function named() {});',
@@ -807,6 +842,7 @@ describe('NodeReplKernelManager', () => {
           'nodeRepl.write(new Error("expected"));',
           'nodeRepl.write(hostileFunction);',
           'nodeRepl.write(opaque);',
+          'nodeRepl.write(proxyTraps);',
           'const completed = true;',
         ].join('\n'),
       );
@@ -817,8 +853,9 @@ describe('NodeReplKernelManager', () => {
         '[Function: named]',
         'Symbol(token)',
         'Error: expected',
-        '[Function (anonymous)]',
-        '{}',
+        inspect(new Proxy(() => {}, {}), inspectOptions),
+        inspect(new Proxy({}, {}), inspectOptions),
+        '0',
       ]);
     },
     TEST_TIMEOUT,
@@ -1085,7 +1122,7 @@ describe('NodeReplKernelManager', () => {
     TEST_TIMEOUT,
   );
 
-  it.skipIf(process.platform === 'win32')(
+  it(
     'resolves packages through a node_modules symlink with a differently named target',
     async () => {
       const target = path.join(workDir, 'packages');
@@ -1098,7 +1135,7 @@ describe('NodeReplKernelManager', () => {
         path.join(os.tmpdir(), 'node-repl-module-root-alias-'),
       );
       const alias = path.join(aliasParent, 'node_modules');
-      fs.symlinkSync(target, alias, 'dir');
+      createDirectoryLink(target, alias);
       try {
         await expect(manager.addModuleRoot(alias)).resolves.toEqual({
           path: fs.realpathSync(target),
@@ -1116,7 +1153,7 @@ describe('NodeReplKernelManager', () => {
     TEST_TIMEOUT,
   );
 
-  it.skipIf(process.platform === 'win32')(
+  it(
     'revokes a module root if its canonical target changes',
     async () => {
       const root = path.join(workDir, 'node_modules');
@@ -1141,7 +1178,7 @@ describe('NodeReplKernelManager', () => {
       );
       try {
         fs.rmSync(root, { recursive: true, force: true });
-        fs.symlinkSync(replacementRoot, root, 'dir');
+        createDirectoryLink(replacementRoot, root);
         const denied = await run('await import("replacement-fixture");');
         expect(denied.status).toBe('error');
         expect(denied.error?.message).toMatch(/cannot resolve package/);
@@ -1152,7 +1189,7 @@ describe('NodeReplKernelManager', () => {
     TEST_TIMEOUT,
   );
 
-  it.skipIf(process.platform === 'win32')(
+  it(
     'revalidates a module root after earlier queued work completes',
     async () => {
       const root = path.join(workDir, 'node_modules');
@@ -1168,7 +1205,7 @@ describe('NodeReplKernelManager', () => {
       fs.mkdirSync(replacement);
       try {
         fs.rmSync(root, { recursive: true, force: true });
-        fs.symlinkSync(replacement, root, 'dir');
+        createDirectoryLink(replacement, root);
         expect((await busy).status).toBe('ok');
         await expect(registration).rejects.toThrow(/canonical target changed/);
         expect(manager.getModuleRoots()).toEqual([]);
@@ -1179,7 +1216,7 @@ describe('NodeReplKernelManager', () => {
     TEST_TIMEOUT,
   );
 
-  it.skipIf(process.platform === 'win32')(
+  it(
     'allows package metadata symlinks when the resolved entry stays in the module root',
     async () => {
       const root = path.join(workDir, 'node_modules');
@@ -1198,7 +1235,11 @@ describe('NodeReplKernelManager', () => {
           outsideManifest,
           JSON.stringify({ type: 'module', exports: './index.js' }),
         );
-        fs.symlinkSync(outsideManifest, path.join(packageDir, 'package.json'));
+        fs.symlinkSync(
+          outsideManifest,
+          path.join(packageDir, 'package.json'),
+          'file',
+        );
         await manager.addModuleRoot(root);
 
         const result = await run(
@@ -1314,7 +1355,7 @@ describe('NodeReplKernelManager', () => {
     TEST_TIMEOUT,
   );
 
-  it.skipIf(process.platform === 'win32')(
+  it(
     'revokes image access if a readable root changes canonical target',
     async () => {
       const readableRoot = path.join(workDir, 'readable');
@@ -1340,7 +1381,7 @@ describe('NodeReplKernelManager', () => {
       fs.writeFileSync(escaped, Buffer.from(PNG_BASE64, 'base64'));
       try {
         fs.rmSync(readableRoot, { recursive: true, force: true });
-        fs.symlinkSync(replacement, readableRoot, 'dir');
+        createDirectoryLink(replacement, readableRoot);
         const denied = await run(
           `await nodeRepl.emitImage(${JSON.stringify(pathToFileURL(path.join(readableRoot, 'escaped.png')).href)});`,
         );
@@ -1374,6 +1415,241 @@ describe('NodeReplKernelManager', () => {
         expect(heap[name]).toEqual(expect.any(Number));
         expect(heap[name] as number).toBeGreaterThanOrEqual(0);
       }
+    },
+    TEST_TIMEOUT,
+  );
+
+  it(
+    'reports one bounded usage sample per execution for the owning child',
+    async () => {
+      const first = await run('nodeRepl.write("sampled");');
+      expect(first.status).toBe('ok');
+      const before = manager.currentUsage();
+      if (before?.rssBytes == null || before.cpuMs == null) {
+        throw new Error('initial usage sample missing');
+      }
+      expect(Number.isSafeInteger(before.rssBytes)).toBe(true);
+      expect(before.rssBytes).toBeGreaterThan(0);
+      expect(Number.isSafeInteger(before.cpuMs)).toBe(true);
+      expect(before.cpuMs).toBeGreaterThanOrEqual(0);
+      expect(before.openHandles).toBeNull();
+
+      await run(
+        'const retainedUsageBuffer = Buffer.alloc(64 * 1024 * 1024, 1);',
+      );
+      const after = manager.currentUsage();
+      if (after?.rssBytes == null || after.cpuMs == null) {
+        throw new Error('updated usage sample missing');
+      }
+      expect(after.rssBytes - before.rssBytes).toBeGreaterThanOrEqual(
+        32 * 1024 * 1024,
+      );
+      expect(after.cpuMs).toBeGreaterThanOrEqual(before.cpuMs);
+      expect(after.openHandles).toBeNull();
+    },
+    TEST_TIMEOUT,
+  );
+
+  it(
+    'keeps sampling when user code replaces the usage builtins',
+    async () => {
+      const root = path.join(workDir, 'node_modules');
+      createEsmPackage(
+        root,
+        'usage-builder-replacer',
+        [
+          'const replacement = () => { throw new Error("usage builtin replaced"); };',
+          'process.cpuUsage = replacement;',
+          'process.memoryUsage = replacement;',
+          'export const applied = process.cpuUsage === replacement && process.memoryUsage === replacement;',
+        ].join('\n'),
+      );
+      await manager.addModuleRoot(root);
+      const result = await run(
+        'const replacer = await import("usage-builder-replacer"); nodeRepl.write(String(replacer.applied));',
+      );
+      expect(result.status).toBe('ok');
+      expect(texts(result)).toEqual(['true']);
+      const usage = manager.currentUsage();
+      expect(usage).not.toBeNull();
+      expect(Number.isSafeInteger(usage!.rssBytes)).toBe(true);
+      expect(Number.isSafeInteger(usage!.cpuMs)).toBe(true);
+      expect(usage!.openHandles).toBeNull();
+    },
+    TEST_TIMEOUT,
+  );
+
+  it(
+    'keeps the heap snapshot available when user code replaces the memory builtins',
+    async () => {
+      const root = path.join(workDir, 'node_modules');
+      createEsmPackage(
+        root,
+        'heap-builtin-replacer',
+        [
+          "import v8 from 'node:v8';",
+          'const replacement = () => { throw new Error("builtin replaced"); };',
+          'process.memoryUsage = replacement;',
+          'v8.getHeapStatistics = replacement;',
+          'export const applied = process.memoryUsage === replacement && v8.getHeapStatistics === replacement;',
+        ].join('\n'),
+      );
+      await manager.addModuleRoot(root);
+      const replaced = await run(
+        'const replacer = await import("heap-builtin-replacer"); nodeRepl.write(String(replacer.applied));',
+      );
+      expect(replaced.status).toBe('ok');
+      expect(texts(replaced)).toEqual(['true']);
+      const snapshot = await run(
+        'nodeRepl.write(JSON.stringify(nodeRepl.getHeapStatus()));',
+      );
+      expect(snapshot.status).toBe('ok');
+      const heap = JSON.parse(texts(snapshot)[0]!) as Record<string, unknown>;
+      expect(heap['pid']).toBe(snapshot.stats.pid);
+      expect(heap['generation']).toBe(snapshot.stats.generation);
+      expect(heap['rssBytes']).toEqual(expect.any(Number));
+      expect(heap['heapLimitBytes']).toEqual(expect.any(Number));
+      expect(manager.currentUsage()).not.toBeNull();
+    },
+    TEST_TIMEOUT,
+  );
+
+  it('rejects malformed usage observations instead of accepting them', () => {
+    expect(normalizeUsageObservation(undefined)).toBeNull();
+    expect(normalizeUsageObservation(null)).toBeNull();
+    expect(normalizeUsageObservation(42)).toBeNull();
+    expect(normalizeUsageObservation('usage')).toBeNull();
+    expect(normalizeUsageObservation([])).toBeNull();
+    expect(normalizeUsageObservation({ rssBytes: 1, cpuMs: 1 })).toBeNull();
+    expect(
+      normalizeUsageObservation({ rssBytes: -1, cpuMs: 1, openHandles: null }),
+    ).toBeNull();
+    expect(
+      normalizeUsageObservation({ rssBytes: 1.5, cpuMs: 1, openHandles: null }),
+    ).toBeNull();
+    expect(
+      normalizeUsageObservation({
+        rssBytes: 1,
+        cpuMs: Number.MAX_SAFE_INTEGER + 1,
+        openHandles: null,
+      }),
+    ).toBeNull();
+    expect(
+      normalizeUsageObservation({ rssBytes: 1, cpuMs: 1, openHandles: 0 }),
+    ).toBeNull();
+    expect(
+      normalizeUsageObservation({ rssBytes: 0, cpuMs: 0, openHandles: null }),
+    ).toEqual({ rssBytes: 0, cpuMs: 0, openHandles: null });
+  });
+
+  it('ignores malformed usage without failing the execution or dropping the last sample', () => {
+    const prior: ResourceUsage = {
+      rssBytes: 1024,
+      cpuMs: 7,
+      openHandles: null,
+    };
+    const carrier: UsageCarrier = { generation: 1, usage: { ...prior } };
+    const malformed = [
+      null,
+      'usage',
+      { rssBytes: -1, cpuMs: 7, openHandles: null },
+      { rssBytes: 1024, cpuMs: 7.5, openHandles: null },
+      { rssBytes: 1024, cpuMs: 7, openHandles: 3 },
+    ];
+    for (const usage of malformed) {
+      const { settle, protocolError } = deliverUsage({
+        carrier,
+        current: true,
+        usage,
+      });
+      expect(protocolError).not.toHaveBeenCalled();
+      expect(settle).toHaveBeenCalledTimes(1);
+      expect(carrier.usage).toEqual(prior);
+    }
+  });
+
+  it('stores a valid observation only for the current handle', () => {
+    const carrier: UsageCarrier = { generation: 2, usage: null };
+    const sample: ResourceUsage = {
+      rssBytes: 4096,
+      cpuMs: 11,
+      openHandles: null,
+    };
+    const current = deliverUsage({ carrier, current: true, usage: sample });
+    expect(current.protocolError).not.toHaveBeenCalled();
+    expect(current.settle).toHaveBeenCalledTimes(1);
+    expect(carrier.usage).toEqual(sample);
+
+    const prior: ResourceUsage = { rssBytes: 1, cpuMs: 1, openHandles: null };
+    const replaced: UsageCarrier = { generation: 3, usage: { ...prior } };
+    const stale = deliverUsage({
+      carrier: replaced,
+      current: false,
+      usage: { rssBytes: 9, cpuMs: 9, openHandles: null },
+    });
+    expect(stale.protocolError).not.toHaveBeenCalled();
+    expect(stale.settle).toHaveBeenCalledTimes(1);
+    expect(replaced.usage).toEqual(prior);
+  });
+
+  it(
+    'returns a detached usage copy and clears it across reset and disposal',
+    async () => {
+      await run('nodeRepl.write("before reset");');
+      const copy = manager.currentUsage();
+      expect(copy).not.toBeNull();
+      const snapshot = { ...copy! };
+      copy!.rssBytes = -1;
+      copy!.cpuMs = -1;
+      copy!.openHandles = 3;
+      expect(manager.currentUsage()).toEqual(snapshot);
+
+      const generation = manager.getGeneration();
+      await manager.reset();
+      expect(manager.currentUsage()).toBeNull();
+      expect(manager.getGeneration()).toBeGreaterThan(generation);
+      await run('nodeRepl.write("after reset");');
+      expect(manager.currentUsage()).not.toBeNull();
+
+      await manager.dispose();
+      expect(manager.currentUsage()).toBeNull();
+    },
+    TEST_TIMEOUT,
+  );
+
+  it(
+    'invalidates the visible sample as soon as a reset is requested',
+    async () => {
+      await run('nodeRepl.write("sampled");');
+      expect(manager.currentUsage()).not.toBeNull();
+      const ready = path.join(workDir, 'usage-held');
+      const held = manager.exec({
+        code: `const fs = await import('node:fs'); fs.writeFileSync(${JSON.stringify(ready)}, 'ready'); await new Promise(resolve => setTimeout(resolve, 150));`,
+        timeoutMs: EXEC_TIMEOUT,
+      });
+      await expect.poll(() => fs.existsSync(ready)).toBe(true);
+      const resetting = manager.reset();
+      expect(manager.currentUsage()).toBeNull();
+      expect((await held).status).toBe('ok');
+      await resetting;
+      expect(manager.currentUsage()).toBeNull();
+      await run('nodeRepl.write("resampled");');
+      expect(manager.currentUsage()).not.toBeNull();
+    },
+    TEST_TIMEOUT,
+  );
+
+  it(
+    'refuses the shell bridge when managed I/O is not negotiated',
+    async () => {
+      const result = await run(
+        [
+          "const outcome = await nodeRepl.io.shell({}).then(() => 'ran', (error) => error.code);",
+          'nodeRepl.write(String(outcome));',
+        ].join('\n'),
+      );
+      expect(result.status).toBe('ok');
+      expect(texts(result)).toEqual(['CAPABILITY_UNAVAILABLE']);
     },
     TEST_TIMEOUT,
   );
@@ -1695,149 +1971,6 @@ describe('NodeReplKernelManager', () => {
     TEST_TIMEOUT,
   );
 
-  it.skipIf(process.platform === 'win32')(
-    'lets an idle kernel exit on reset and disposal before any signal',
-    async () => {
-      await run('nodeRepl.write("up");');
-      const realKill = process.kill.bind(process);
-      const signalledRunningKernels: number[] = [];
-      const kill = vi
-        .spyOn(process, 'kill')
-        .mockImplementation((pid, signal) => {
-          try {
-            realKill(Math.abs(pid), 0);
-            signalledRunningKernels.push(pid);
-          } catch {
-            // The kernel had already exited.
-          }
-          return realKill(pid, signal);
-        });
-      try {
-        await manager.reset();
-        await run('nodeRepl.write("up");');
-        await manager.dispose();
-        expect(signalledRunningKernels).toEqual([]);
-      } finally {
-        kill.mockRestore();
-      }
-    },
-    TEST_TIMEOUT,
-  );
-
-  it.skipIf(process.platform === 'win32').each([
-    { name: 'reset', terminate: () => manager.reset() },
-    { name: 'disposal', terminate: () => manager.dispose() },
-    {
-      name: 'a timed-out cancellation barrier',
-      terminate: async () => {
-        const outcome = await run(
-          'await nodeRepl.signal.waitUntil(new Promise(() => {}));',
-          2_000,
-        );
-        expect(outcome.status).toBe('timeout');
-        expect(outcome.stats.kernelReplaced).toBe(true);
-      },
-    },
-  ])(
-    'stops processes the session started on $name',
-    async ({ terminate }) => {
-      const child = await startSessionProcess();
-      try {
-        await terminate();
-        await expect(child.exitedWithin(10_000)).resolves.toBe(true);
-      } finally {
-        child.stop();
-      }
-    },
-    TEST_TIMEOUT,
-  );
-
-  it.skipIf(process.platform === 'win32')(
-    'kills a session process that ignores SIGTERM on reset',
-    async () => {
-      const child = await startSessionProcess(
-        "process.on('SIGTERM', () => {});",
-      );
-      try {
-        await manager.reset();
-        await expect(child.exitedWithin(10_000)).resolves.toBe(true);
-      } finally {
-        child.stop();
-      }
-    },
-    TEST_TIMEOUT,
-  );
-
-  it.skipIf(process.platform === 'win32')(
-    'lets a session process handle SIGTERM before it is killed on reset',
-    async () => {
-      const marker = path.join(workDir, 'sigterm-marker');
-      const child = await startSessionProcess(
-        `process.on('SIGTERM', () => { require('node:fs').writeFileSync(${JSON.stringify(marker)}, 'flushed'); process.exit(0); });`,
-      );
-      try {
-        await manager.reset();
-        await expect(child.exitedWithin(10_000)).resolves.toBe(true);
-        expect(fs.readFileSync(marker, 'utf8')).toBe('flushed');
-      } finally {
-        child.stop();
-      }
-    },
-    TEST_TIMEOUT,
-  );
-
-  it.skipIf(process.platform === 'win32')(
-    'kills a session process that ignores SIGTERM when the kernel exits on its own after the grace period',
-    async () => {
-      // Cleanup outlasts the 2500 ms grace period, so the group gets SIGTERM
-      // while the kernel is still running. The kernel ignores it once shutdown
-      // has started and exits when cleanup ends, during the 500 ms that follow.
-      createEsmPackage(
-        path.join(workDir, 'node_modules'),
-        'cua-slow-cleanup-fixture',
-        `export const cua = { async [Symbol.asyncDispose]() {
-          const until = Date.now() + 2750;
-          while (Date.now() < until);
-        } };`,
-      );
-      const child = await startSessionProcess(
-        "process.on('SIGTERM', () => {});",
-      );
-      try {
-        const install = await run(
-          `globalThis.cua = (await import('cua-slow-cleanup-fixture')).cua;`,
-        );
-        expect(install.status).toBe('ok');
-        const kernelPid = manager.getKernelPid()!;
-        const realKill = process.kill.bind(process);
-        const signalledRunningKernel: Array<[number, unknown]> = [];
-        const kill = vi
-          .spyOn(process, 'kill')
-          .mockImplementation((pid, signal) => {
-            try {
-              realKill(kernelPid, 0);
-              signalledRunningKernel.push([pid, signal]);
-            } catch {
-              // The kernel had already exited.
-            }
-            return realKill(pid, signal);
-          });
-        try {
-          await manager.reset();
-        } finally {
-          kill.mockRestore();
-        }
-        // Without this the kernel could exit before any signal and the case
-        // would pass without reaching the path it is named for.
-        expect(signalledRunningKernel).toContainEqual([-kernelPid, 'SIGTERM']);
-        await expect(child.exitedWithin(10_000)).resolves.toBe(true);
-      } finally {
-        child.stop();
-      }
-    },
-    TEST_TIMEOUT,
-  );
-
   it(
     'disposes the process and temp directory and settles in-flight work',
     async () => {
@@ -1884,6 +2017,148 @@ describe('NodeReplKernelManager', () => {
     },
     TEST_TIMEOUT,
   );
+
+  if (process.platform !== 'win32') {
+    it.each([false, true])(
+      'retires a child from the live Unix kernel group (ignores TERM: %s)',
+      async (ignoresTerm) => {
+        const server = net.createServer();
+        let peer: net.Socket | undefined;
+        server.on('connection', (socket) => {
+          peer = socket;
+        });
+        try {
+          server.listen(0, '127.0.0.1');
+          await once(server, 'listening');
+          const address = server.address() as net.AddressInfo;
+          const childCode = `
+            const socket = require('node:net').connect(${address.port}, '127.0.0.1');
+            process.on('SIGTERM', () => {
+              if (${ignoresTerm}) socket.write('TERM');
+              else socket.end('TERM', () => process.exit(0));
+            });
+            socket.on('close', () => process.exit(0));
+          `;
+          const [outcome, [connection]] = await Promise.all([
+            run(`
+              const { spawn } = await import('node:child_process');
+              spawn(${JSON.stringify(process.execPath)}, ['-e', ${JSON.stringify(childCode)}],
+                { stdio: 'ignore' }).unref();
+            `),
+            once(server, 'connection', { signal: AbortSignal.timeout(10_000) }),
+          ]);
+          expect(outcome.status).toBe('ok');
+          let received = '';
+          connection.on('data', (chunk: Buffer) => {
+            received += chunk.toString();
+          });
+          await Promise.all([
+            manager.dispose(),
+            once(connection, 'close', { signal: AbortSignal.timeout(5_000) }),
+          ]);
+          expect(received).toBe('TERM');
+        } finally {
+          peer?.destroy();
+          server.close();
+        }
+      },
+      TEST_TIMEOUT,
+    );
+
+    it.each([
+      { name: 'reset', terminate: () => manager.reset() },
+      {
+        name: 'a timed-out cancellation barrier',
+        terminate: async () => {
+          const outcome = await run(
+            'await nodeRepl.signal.waitUntil(new Promise(() => {}));',
+            2_000,
+          );
+          expect(outcome.status).toBe('timeout');
+          expect(outcome.stats.kernelReplaced).toBe(true);
+        },
+      },
+    ])(
+      'retires session-started processes on $name',
+      async ({ terminate }) => {
+        const server = net.createServer();
+        let peer: net.Socket | undefined;
+        server.on('connection', (socket) => {
+          peer = socket;
+        });
+        try {
+          server.listen(0, '127.0.0.1');
+          await once(server, 'listening');
+          const address = server.address() as net.AddressInfo;
+          const childCode = `
+            const socket = require('node:net').connect(${address.port}, '127.0.0.1');
+            socket.on('close', () => process.exit(0));
+            setInterval(() => {}, 1000);
+          `;
+          const [outcome, [connection]] = await Promise.all([
+            run(`
+              const { spawn } = await import('node:child_process');
+              spawn(${JSON.stringify(process.execPath)}, ['-e', ${JSON.stringify(childCode)}],
+                { stdio: 'ignore' }).unref();
+            `),
+            once(server, 'connection', { signal: AbortSignal.timeout(10_000) }),
+          ]);
+          expect(outcome.status).toBe('ok');
+          connection.on('error', () => undefined);
+          // The child holds no other handle on this socket; the peer close
+          // is observed only once the descendant itself is gone. The
+          // subscription is armed before termination, or a fast exit fires
+          // close first and the witness falsely times out.
+          await Promise.all([
+            terminate(),
+            once(connection, 'close', {
+              signal: AbortSignal.timeout(10_000),
+            }),
+          ]);
+        } finally {
+          peer?.destroy();
+          server.close();
+        }
+      },
+      TEST_TIMEOUT,
+    );
+
+    it(
+      'exits an idle kernel on reset and disposal before any parent signal',
+      async () => {
+        await run('nodeRepl.write("up");');
+        const ownedPids = new Set<number>([manager.getKernelPid()!]);
+        const realKill = process.kill.bind(process);
+        const parentSignals: Array<[number, unknown]> = [];
+        const spy = vi
+          .spyOn(process, 'kill')
+          .mockImplementation((pid, signal) => {
+            const targetsOwned = [...ownedPids].some(
+              (owned) => pid === owned || pid === -owned,
+            );
+            if (
+              targetsOwned &&
+              (signal === 'SIGTERM' || signal === 'SIGKILL')
+            ) {
+              parentSignals.push([pid, signal]);
+            }
+            return realKill(pid, signal);
+          });
+        try {
+          await manager.reset();
+          await run('nodeRepl.write("up");');
+          // The rebuilt kernel is a new process; without this the disposal
+          // half of the witness would match nothing at all.
+          ownedPids.add(manager.getKernelPid()!);
+          await manager.dispose();
+          expect(parentSignals).toEqual([]);
+        } finally {
+          spy.mockRestore();
+        }
+      },
+      TEST_TIMEOUT,
+    );
+  }
 
   it(
     'clamps oversized timeouts and serializes concurrent calls',
